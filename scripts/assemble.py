@@ -57,7 +57,7 @@ LOOK_LUT = os.environ.get("ASSEMBLE_LUT") or (
 TARGET_LUFS = -14.0
 TARGET_TP = -1.5
 
-KNOWN_EFFECTS = {"speed", "zoom_punch"}
+KNOWN_EFFECTS = {"speed", "zoom_punch", "transition_out"}
 IMAGE_EXT = {".png", ".jpg", ".jpeg", ".webp", ".bmp"}
 
 
@@ -105,7 +105,8 @@ def normalize_asset_path(p):
 
 
 def resolve_asset(ws: Path, rel: str, scene_id: int):
-    """Resolve an EDL path; tolerate asset_K vs asset_<scene>.K folder naming."""
+    """Resolve an EDL path; tolerate asset_K vs asset_<scene>.K folder naming,
+    and bare "asset_K/..." paths missing the "assets/scene_<id>/" prefix entirely."""
     rel = normalize_asset_path(rel)
     cand = ws / rel
     if cand.exists():
@@ -113,8 +114,17 @@ def resolve_asset(ws: Path, rel: str, scene_id: int):
     m = re.match(r"assets/scene_(\d+)/asset_(\d+)(?:\.(\d+))?/(.+)$", rel)
     if m:
         s, a1, a2, fname = m.groups()
-        k = a2 or a1
-        base = ws / "assets" / f"scene_{s}" / f"asset_{s}.{k}"
+    else:
+        # Bare "asset_K/filename" with no "assets/scene_<id>/" prefix at all —
+        # anchor it to this clip's own scene_id.
+        m = re.match(r"asset_(\d+)(?:\.(\d+))?/(.+)$", rel)
+        if not m:
+            return None
+        a1, a2, fname = m.groups()
+        s = str(scene_id)
+    k = a2 or a1
+    for base in (ws / "assets" / f"scene_{s}" / f"asset_{k}",
+                 ws / "assets" / f"scene_{s}" / f"asset_{s}.{k}"):
         for name in (fname, "animated.mp4", "image.png"):
             if (base / name).exists():
                 return base / name
@@ -233,7 +243,8 @@ def build_plan(ws: Path, edl, timing):
             cplans.append(dict(
                 scene_id=sid, index=i, kind=kind, path=path, trim_start=trim_start,
                 trim_end=None if trim_end is None else float(trim_end), speed=speed,
-                punch=eff.get("zoom_punch"), f0=f0 + bounds[i], n=cn))
+                punch=eff.get("zoom_punch"), transition_out=eff.get("transition_out", "crossfade"),
+                f0=f0 + bounds[i], n=cn))
 
         overlays = []
         for ov in sc.get("text_overlays") or []:
@@ -451,13 +462,18 @@ def plan_transitions(plan):
     """Centered dissolves at scene boundaries. For boundary frame b and half-width h,
     frames [b-h, b+h) blend the outgoing clip (continuing past its end) with the
     incoming clip (first frame held before its start). Total length and every
-    clip's own frame positions are unchanged."""
+    clip's own frame positions are unchanged.
+
+    Honors the EDL's per-clip transition_out: a scene whose last clip says "cut"
+    gets a hard cut at that boundary instead of the default crossfade."""
     out = []
     if TRANSITION_FRAMES < 2:
         return out
     scenes = plan["scenes"]
     for sa, sb in zip(scenes, scenes[1:]):
         ca, cb = sa["clips"][-1], sb["clips"][0]
+        if ca.get("transition_out", "crossfade") == "cut":
+            continue
         h = min(TRANSITION_FRAMES // 2, ca["n"] // 2, cb["n"] // 2)
         if h >= 1:
             out.append(dict(a=ca, b=cb, h=h, at=cb["f0"]))
