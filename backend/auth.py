@@ -136,11 +136,31 @@ def require_admin(current_user: CurrentUser = Depends(get_current_user)) -> Curr
     return current_user
 
 
+def _open_workspaces() -> bool:
+    """OPEN_WORKSPACES (Settings UI: "Allow all users to see and edit every
+    workspace") — default False, matching every other bool setting's
+    falsy-by-default fallback in settings.load(). Lazy import mirrors
+    _google_client_id() to avoid a circular import with settings.py."""
+    import sys
+    sys.path.insert(0, str(Path(__file__).parent))
+    import settings as _settings
+    return bool(_settings.load().get("OPEN_WORKSPACES", False))
+
+
+def can_see_all_workspaces(current_user: CurrentUser) -> bool:
+    """Whether current_user may view/act on every user's workspace, not just
+    their own — true for admins always, and for everyone when OPEN_WORKSPACES
+    is on. This does NOT grant other admin-only capabilities (e.g. Settings
+    access stays gated by require_admin/admins.conf regardless)."""
+    return current_user.is_admin or _open_workspaces()
+
+
 def resolve_owner(current_user: CurrentUser, owner_param: Optional[str]) -> str:
-    """Admins may act on behalf of another user via the `owner` query param;
-    everyone else is always scoped to their own workspace regardless of what
-    they pass — `owner_param` is never trusted as an override for non-admins."""
-    if current_user.is_admin and owner_param:
+    """Admins (or anyone, when OPEN_WORKSPACES is on) may act on behalf of
+    another user via the `owner` query param; everyone else is always scoped
+    to their own workspace regardless of what they pass — `owner_param` is
+    never trusted as an override otherwise."""
+    if can_see_all_workspaces(current_user) and owner_param:
         return owner_param
     return current_user.user_id
 

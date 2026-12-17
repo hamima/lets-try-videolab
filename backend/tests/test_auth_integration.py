@@ -19,13 +19,20 @@ import tasks
 
 def _client(monkeypatch, tmp_path, admin_email="admin@gmail.com"):
     monkeypatch.setattr(tasks, "BASE_DIR", tmp_path)
+    monkeypatch.setattr(tasks, "DATA_DIR", tmp_path)
     monkeypatch.setattr(tasks, "WORKSPACE_ROOT", tmp_path / "workspace")
     admins_file = tmp_path / "admins.conf"
     admins_file.write_text(admin_email + "\n")
     monkeypatch.setattr(auth, "ADMINS_FILE", admins_file)
+    monkeypatch.setattr(auth, "SESSIONS_FILE", tmp_path / "sessions.json")
     monkeypatch.setattr(settings_module, "SETTINGS_FILE", tmp_path / "settings.json")
     auth._sessions.clear()
-    return TestClient(tasks.app)
+    # TestClient defaults to a plain-http base_url; the session cookie is
+    # Secure (required for its real SameSite=None cross-site use — see
+    # auth.py's google_sign_in), and httpx's cookie jar silently drops
+    # Secure cookies on non-https requests, so /auth/me etc. would 401 right
+    # after a successful sign-in without this.
+    return TestClient(tasks.app, base_url="https://testserver")
 
 
 def _sign_in(client, monkeypatch, email):
@@ -122,6 +129,37 @@ def test_admin_can_access_another_users_run_via_owner_param(monkeypatch, tmp_pat
     resp = client.get("/tasks/runs/political/2026-01-02_120000", params={"owner": "bob"})
     assert resp.status_code == 200
     assert resp.json()["run_id"] == "2026-01-02_120000"
+
+
+def test_open_workspaces_lets_non_admin_see_everyones_runs_with_owner_field(monkeypatch, tmp_path):
+    client = _client(monkeypatch, tmp_path)
+    monkeypatch.setattr(auth, "_open_workspaces", lambda: True)
+    _seed_run(tmp_path, "alice", "political", "2026-01-01_120000")
+    _seed_run(tmp_path, "bob", "political", "2026-01-02_120000")
+
+    _sign_in(client, monkeypatch, "alice@gmail.com")
+    resp = client.get("/tasks/runs")
+    assert resp.status_code == 200
+    assert {r["owner"] for r in resp.json()} == {"alice", "bob"}
+
+
+def test_open_workspaces_lets_non_admin_access_another_users_run_via_owner_param(monkeypatch, tmp_path):
+    client = _client(monkeypatch, tmp_path)
+    monkeypatch.setattr(auth, "_open_workspaces", lambda: True)
+    _seed_run(tmp_path, "bob", "political", "2026-01-02_120000")
+
+    _sign_in(client, monkeypatch, "alice@gmail.com")
+    resp = client.get("/tasks/runs/political/2026-01-02_120000", params={"owner": "bob"})
+    assert resp.status_code == 200
+    assert resp.json()["run_id"] == "2026-01-02_120000"
+
+
+def test_open_workspaces_does_not_grant_settings_access(monkeypatch, tmp_path):
+    # OPEN_WORKSPACES only affects workspace scoping — Settings stays admin-only.
+    client = _client(monkeypatch, tmp_path, admin_email="admin@gmail.com")
+    monkeypatch.setattr(auth, "_open_workspaces", lambda: True)
+    _sign_in(client, monkeypatch, "regular.user@gmail.com")
+    assert client.get("/tasks/settings").status_code == 403
 
 
 def test_settings_requires_admin(monkeypatch, tmp_path):

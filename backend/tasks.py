@@ -190,10 +190,12 @@ def find_workspace(user_id: str, domain: str, run_id: str) -> Path:
 
 def _file_url(domain: str, run_id: str, rel_path, owner_id: str, current_user: CurrentUser) -> str:
     """Build a /tasks/files/... URL, carrying the `owner` query param only
-    when it's actually needed (an admin viewing someone else's workspace) —
-    non-admins never emit it, since serve_file ignores it for them anyway."""
+    when it's actually needed (viewing someone else's workspace, which
+    requires can_see_all_workspaces — an admin, or anyone when
+    OPEN_WORKSPACES is on) — everyone else never emits it, since serve_file
+    ignores it for them anyway."""
     url = f"/tasks/files/{domain}/{run_id}/{rel_path}"
-    if current_user.is_admin and owner_id != current_user.user_id:
+    if auth.can_see_all_workspaces(current_user) and owner_id != current_user.user_id:
         url += f"?owner={owner_id}"
     return url
 
@@ -1297,8 +1299,9 @@ def list_runs(
 
     domains_to_scan = [domain] if domain else SUPPORTED_DOMAINS
 
-    # Admins see every user's workspaces; everyone else only ever sees their own.
-    if current_user.is_admin:
+    # Admins (or everyone, when OPEN_WORKSPACES is on) see every user's
+    # workspaces; otherwise each user only ever sees their own.
+    if auth.can_see_all_workspaces(current_user):
         user_ids = sorted(p.name for p in WORKSPACE_ROOT.iterdir()) if WORKSPACE_ROOT.exists() else []
     else:
         user_ids = [current_user.user_id]
@@ -1336,7 +1339,7 @@ def list_runs(
                 result.append({
                     "domain": d,
                     "run_id": run_id,
-                    "owner": uid if current_user.is_admin else None,
+                    "owner": uid if auth.can_see_all_workspaces(current_user) else None,
                     "workspace": str(ws_dir.relative_to(DATA_DIR)),
                     "created_at": created_at,
                     "active": active_info is not None,

@@ -33,6 +33,7 @@ SETTINGS_KEYS = [
     {"key": "USE_OPENROUTER",     "label": "Use OpenRouter (alternative AI provider)", "secret": False, "type": "bool"},
     {"key": "MOCK_AI",            "label": "Mock AI (dev mode)", "secret": False, "type": "bool"},
     {"key": "ENABLE_FULL_PIPELINE", "label": "Enable Full Pipeline Auto-Run", "secret": False, "type": "bool"},
+    {"key": "OPEN_WORKSPACES",    "label": "Allow all users to see and edit every workspace", "secret": False, "type": "bool"},
     {"key": "GOOGLE_CLIENT_ID",   "label": "Google OAuth Client ID", "secret": False},
 ]
 
