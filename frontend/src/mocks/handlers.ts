@@ -37,6 +37,7 @@ interface RunState {
   run_id: string
   workspace: string
   created_at: string
+  topic: string | null
   steps_completed: number
   steps_failed: number
   steps_total: number
@@ -58,6 +59,7 @@ const INITIAL_RUNS: RunState[] = [
     run_id: '2026-08-20_143022',
     workspace: 'workspace/political/2026-08-20_143022',
     created_at: '2026-08-20T14:30:22',
+    topic: 'The Crisis of Democratic Trust (2026)',
     active: true,
     active_step: '8',
     start_step: 7,
@@ -75,6 +77,7 @@ const INITIAL_RUNS: RunState[] = [
     run_id: '2026-08-19_091544',
     workspace: 'workspace/science/2026-08-19_091544',
     created_at: '2026-08-19T09:15:44',
+    topic: 'The Quantum Revolution (2026)',
     active: false,
     active_step: null,
     start_step: 18,
@@ -96,6 +99,7 @@ const INITIAL_RUNS: RunState[] = [
     run_id: '2026-08-18_162233',
     workspace: 'workspace/technology/2026-08-18_162233',
     created_at: '2026-08-18T16:22:33',
+    topic: 'The AI Regulation Reckoning (2026)',
     active: false,
     active_step: null,
     start_step: 5,
@@ -157,13 +161,13 @@ function toSummary(r: RunState) {
     run_id: r.run_id,
     workspace: r.workspace,
     created_at: r.created_at,
+    topic: r.topic,
     active,
     active_step: activeStep,
     steps_completed: completed,
     steps_failed: r.failed_steps.length,
     steps_total: 19,
     videos: r.videos,
-    topic: getTopic(r.domain),
   }
 }
 
@@ -1064,6 +1068,7 @@ export const tasksHandlers = [
       run_id: runId,
       workspace: `workspace/${body.domain}/${runId}`,
       created_at: new Date().toISOString(),
+      topic: null,
       // Full pipeline auto-run is disabled by default (ENABLE_FULL_PIPELINE=false):
       // only the step-1 preview flow auto-progresses. Full runs start inactive —
       // steps must be run individually.

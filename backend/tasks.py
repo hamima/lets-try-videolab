@@ -973,6 +973,15 @@ def _execute_step(
 
     try:
         _dispatch(step, ws, state, clean)
+
+        if sid == "1":
+            output_path = ws / step["output"]
+            if output_path.exists():
+                sections = _parse_sections(output_path.read_text())
+                topic_section = next((s for s in sections if s["label"].strip().upper() == "TOPIC"), None)
+                if topic_section:
+                    state["topic"] = topic_section["content"].strip()
+
         state["completed"] = list(dict.fromkeys([*state["completed"], sid]))
         state["failed"] = [x for x in state["failed"] if x != sid]
         save_state(ws, state)
@@ -1103,7 +1112,7 @@ def start_run(body: StartRunRequest, current_user: CurrentUser = Depends(auth.ge
         return {
             "run_id": run_id,
             "domain": domain,
-            "workspace": str(ws.relative_to(BASE_DIR)),
+            "workspace": str(ws.relative_to(DATA_DIR)),
             "fresh": body.fresh,
             "preview_only": False,
             "message": "Workspace ready — run steps individually",
@@ -1131,7 +1140,7 @@ def start_run(body: StartRunRequest, current_user: CurrentUser = Depends(auth.ge
     return {
         "run_id": run_id,
         "domain": domain,
-        "workspace": str(ws.relative_to(BASE_DIR)),
+        "workspace": str(ws.relative_to(DATA_DIR)),
         "fresh": body.fresh,
         "preview_only": is_preview,
         "message": message,
@@ -1213,7 +1222,7 @@ def get_run_status(
         "run_id": run_id,
         "domain": domain,
         "voice_id": state.get("voice_id"),
-        "workspace": str(ws.relative_to(BASE_DIR)),
+        "workspace": str(ws.relative_to(DATA_DIR)),
         "active": active_info is not None,
         "active_step": active_step_id,
         "steps": steps_out,
@@ -1318,7 +1327,7 @@ def list_runs(
                 videos = []
                 if assets_dir.exists():
                     videos = [
-                        str(p.relative_to(BASE_DIR))
+                        str(p.relative_to(DATA_DIR))
                         for p in sorted(assets_dir.rglob("animated.mp4"))
                     ]
 
@@ -1328,15 +1337,15 @@ def list_runs(
                     "domain": d,
                     "run_id": run_id,
                     "owner": uid if current_user.is_admin else None,
-                    "workspace": str(ws_dir.relative_to(BASE_DIR)),
+                    "workspace": str(ws_dir.relative_to(DATA_DIR)),
                     "created_at": created_at,
                     "active": active_info is not None,
                     "active_step": active_info["step_id"] if active_info else None,
+                    "topic": state.get("topic"),
                     "steps_completed": len(state.get("completed", [])),
                     "steps_failed": len(state.get("failed", [])),
                     "steps_total": len(STEPS),
                     "videos": videos,
-                    "topic": _extract_topic(ws_dir),
                 })
 
     return result
