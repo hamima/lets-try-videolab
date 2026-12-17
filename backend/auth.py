@@ -2,14 +2,19 @@
 backend/auth.py — Google Sign-In verification, session management, and the
 admins.conf allowlist for VidLife.
 
-Sessions are in-memory only (same pattern as tasks.py's _active_runs) — the
-simplest option for a single local/small-scale backend process. Sessions are
-lost on restart; users just sign in again, which is an acceptable tradeoff
-for how this app runs today.
+Sessions live in memory (same pattern as tasks.py's _active_runs) but are
+mirrored to a JSON file on DATA_DIR (same persistent volume settings.py's
+settings.json and tasks.py's workspace runs already use — see
+docs/deployment-oracle-cloud.md) so a container restart/redeploy doesn't
+silently log everyone out. This is a flat file, not a real session store:
+fine for this app's scale, not meant to handle concurrent writes from
+multiple backend processes.
 
 See docs/authentication.md for the full design/rationale.
 """
 
+import json
+import os
 import secrets
 import threading
 from pathlib import Path
@@ -22,6 +27,11 @@ from pydantic import BaseModel
 
 BASE_DIR = Path(__file__).parent.parent
 ADMINS_FILE = BASE_DIR / "admins.conf"
+
+# DATA_DIR defaults to BASE_DIR (today's behavior) — mirrors settings.py's and
+# tasks.py's override so sessions land on the same persistent volume.
+DATA_DIR      = Path(os.environ.get("DATA_DIR", BASE_DIR))
+SESSIONS_FILE = DATA_DIR / "sessions.json"
 
 SESSION_COOKIE_NAME = "vidlife_session"
 SESSION_MAX_AGE_SECONDS = 60 * 60 * 24 * 30  # 30 days
@@ -52,17 +62,35 @@ def user_id_from_email(email: str) -> str:
 
 
 # ─────────────────────────────────────────────────────────────
-# Sessions (in-memory)
+# Sessions (in-memory, mirrored to SESSIONS_FILE)
 # ─────────────────────────────────────────────────────────────
 
-_sessions: dict[str, dict] = {}
+def _load_sessions() -> dict[str, dict]:
+    if not SESSIONS_FILE.exists():
+        return {}
+    try:
+        return json.loads(SESSIONS_FILE.read_text())
+    except Exception:
+        return {}
+
+
+_sessions: dict[str, dict] = _load_sessions()
 _sessions_lock = threading.Lock()
+
+
+def _save_sessions() -> None:
+    """Caller must hold _sessions_lock."""
+    try:
+        SESSIONS_FILE.write_text(json.dumps(_sessions))
+    except OSError:
+        pass  # best-effort — a failed write just means a restart will lose sessions, as before
 
 
 def create_session(email: str) -> str:
     session_id = secrets.token_urlsafe(32)
     with _sessions_lock:
         _sessions[session_id] = {"email": email, "user_id": user_id_from_email(email)}
+        _save_sessions()
     return session_id
 
 
@@ -71,6 +99,7 @@ def destroy_session(session_id: Optional[str]) -> None:
         return
     with _sessions_lock:
         _sessions.pop(session_id, None)
+        _save_sessions()
 
 
 def _get_session(session_id: Optional[str]) -> Optional[dict]:

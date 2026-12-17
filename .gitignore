@@ -8,6 +8,7 @@ output/
 *.env
 .keys
 settings.json
+sessions.json
 Comfy-Installs/
 *.png
 *.jpg
