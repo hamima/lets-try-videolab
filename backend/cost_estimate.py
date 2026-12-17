@@ -20,7 +20,7 @@ Where:
 """
 
 # ─────────────────────────────────────────────────────────────
-# Video (alibaba/wan-2.6, image-to-video, 720p — Step 9)
+# Video (alibaba/wan-3.0, image-to-video, 720p — Step 9)
 # ─────────────────────────────────────────────────────────────
 # $0.10/second at 720p (see open_router/models.py's VIDEO_MODEL_RESOLUTION).
 VIDEO_RATE_PER_MINUTE = 0.10 * 60  # $6.00/min
