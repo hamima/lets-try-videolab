@@ -168,8 +168,11 @@ def google_sign_in(body: GoogleSignInRequest, response: Response) -> CurrentUser
         SESSION_COOKIE_NAME,
         session_id,
         httponly=True,
-        samesite="lax",
-        secure=False,  # dev over plain http://localhost; set True behind https in prod
+        # Frontend (Cloudflare Workers) and backend (api.videolife.app) are
+        # different sites, so the cookie must be sent cross-site — that
+        # requires SameSite=None, which browsers only honor alongside Secure.
+        samesite="none",
+        secure=True,
         max_age=SESSION_MAX_AGE_SECONDS,
         path="/",
     )

@@ -4,7 +4,36 @@ import axios from 'axios'
 // deployed backend instead of the dev proxy). Unset by default — baseURL then
 // resolves to the plain relative path '/tasks', exactly as before, relying on
 // same-origin serving (the Vite dev proxy locally, a reverse proxy in prod).
-const http = axios.create({ baseURL: `${import.meta.env.VITE_API_URL ?? ''}/tasks`, withCredentials: true })
+const API_ORIGIN = import.meta.env.VITE_API_URL ?? ''
+const http = axios.create({ baseURL: `${API_ORIGIN}/tasks`, withCredentials: true })
+
+// The backend serializes asset/video/audio links as paths relative to its own
+// origin (e.g. "/tasks/files/political/2026.../image.png") — fine when the
+// frontend and backend share an origin, but when VITE_API_URL points them at
+// different hosts, the browser resolves a bare "/tasks/files/..." against the
+// *frontend's* origin instead, 404ing. Rewrite any such path to an absolute
+// URL as responses come in, so every caller gets a loadable src regardless of
+// deployment topology.
+function absolutizeFileUrls<T>(data: T): T {
+  if (!API_ORIGIN) return data
+  if (typeof data === 'string') {
+    return (data.startsWith('/tasks/files/') ? API_ORIGIN + data : data) as T
+  }
+  if (Array.isArray(data)) {
+    return data.map(absolutizeFileUrls) as T
+  }
+  if (data && typeof data === 'object') {
+    for (const key of Object.keys(data as Record<string, unknown>)) {
+      ;(data as Record<string, unknown>)[key] = absolutizeFileUrls((data as Record<string, unknown>)[key])
+    }
+  }
+  return data
+}
+
+http.interceptors.response.use((response) => {
+  response.data = absolutizeFileUrls(response.data)
+  return response
+})
 
 // ─── Types ────────────────────────────────────────────────────────────────────
 
@@ -22,11 +51,11 @@ export interface RunSummary {
   created_at: string | null
   active: boolean
   active_step: string | null
+  topic: string | null  // video topic extracted from the Research step's TOPIC section, once available
   steps_completed: number
   steps_failed: number
   steps_total: number
   videos: string[]
-  topic: string | null
 }
 
 export interface StepDetail {
@@ -313,10 +342,4 @@ export async function getSettings(): Promise<Settings> {
 
 export async function updateSettings(settings: Record<string, string | boolean>): Promise<void> {
   await http.put('/settings', { settings })
-}
-
-export function fileUrl(filePath: string): string {
-  // filePath is relative to workspace, e.g. "assets/scene_1/asset_1/image.png"
-  // The /tasks/files/ endpoint is already in the URL returned by the backend
-  return filePath
 }
