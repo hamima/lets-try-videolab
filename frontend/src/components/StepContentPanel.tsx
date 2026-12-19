@@ -62,18 +62,18 @@ export default function StepContentPanel({
   return (
     <div className="flex flex-col h-full">
       {/* Header */}
-      <div className="px-5 py-4 border-b flex items-center justify-between shrink-0">
-        <div className="flex items-center gap-3">
-          <div>
-            <h2 className="font-semibold text-sm">{step.name}</h2>
+      <div className="px-5 py-4 border-b flex items-center flex-wrap justify-between gap-x-3 gap-y-2 shrink-0">
+        <div className="flex items-center gap-3 min-w-0">
+          <div className="min-w-0">
+            <h2 className="font-semibold text-sm truncate">{step.name}</h2>
             <p className="text-xs text-muted-foreground">Step {step.id} · {step.type}</p>
           </div>
-          {step.status === 'running' && <Badge variant="secondary" className="gap-1"><Loader2 className="w-3 h-3 animate-spin" />Running</Badge>}
-          {step.status === 'done'    && <Badge variant="success">Done</Badge>}
-          {step.status === 'failed'  && <Badge variant="destructive">Failed</Badge>}
-          {step.status === 'pending' && <Badge variant="outline">Pending</Badge>}
+          {step.status === 'running' && <Badge variant="secondary" className="gap-1 shrink-0"><Loader2 className="w-3 h-3 animate-spin" />Running</Badge>}
+          {step.status === 'done'    && <Badge variant="success" className="shrink-0">Done</Badge>}
+          {step.status === 'failed'  && <Badge variant="destructive" className="shrink-0">Failed</Badge>}
+          {step.status === 'pending' && <Badge variant="outline" className="shrink-0">Pending</Badge>}
         </div>
-        <Button size="sm" variant="outline" onClick={onRerun} className="gap-1.5">
+        <Button size="sm" variant="outline" onClick={onRerun} className="gap-1.5 shrink-0">
           <RotateCcw className="w-3.5 h-3.5" />
           Rerun
         </Button>

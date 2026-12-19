@@ -173,3 +173,29 @@ body {
   text-decoration: underline;
   text-underline-offset: 2px;
 }
+
+/* Tables aren't width-constrained by default — wrap in a scroller so a wide
+   table scrolls horizontally within the content panel instead of forcing
+   the whole page to overflow on narrow screens. */
+.markdown-content table {
+  display: block;
+  overflow-x: auto;
+  width: max-content;
+  max-width: 100%;
+  border-collapse: collapse;
+  margin: 0 0 0.75rem;
+  font-size: 0.8125rem;
+}
+
+.markdown-content th,
+.markdown-content td {
+  border: 1px solid var(--border);
+  padding: 0.375rem 0.625rem;
+  text-align: left;
+  white-space: nowrap;
+}
+
+.markdown-content th {
+  font-weight: 600;
+  background-color: var(--muted);
+}
