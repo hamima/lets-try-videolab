@@ -38,8 +38,8 @@ export default function StepContentViewer({ content }: Props) {
         <div className="space-y-1">
           {content.files.map((f) => (
             <div key={f.path} className="flex items-center gap-2 text-sm py-1 border-b last:border-0">
-              <span className="text-muted-foreground text-xs w-32 shrink-0 truncate">{f.folder}/</span>
-              <span className="font-mono text-xs">{f.name}</span>
+              <span className="text-muted-foreground text-xs max-w-[6rem] sm:w-32 sm:max-w-none shrink-0 truncate">{f.folder}/</span>
+              <span className="font-mono text-xs min-w-0 truncate">{f.name}</span>
             </div>
           ))}
         </div>

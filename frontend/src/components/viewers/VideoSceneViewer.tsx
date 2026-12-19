@@ -71,7 +71,7 @@ function AssetVideoCard({
 
   return (
     <div className="space-y-2">
-      <div className="grid grid-cols-3 gap-2">
+      <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
         <div className="rounded-md overflow-hidden border bg-muted h-48">
           {item.thumbnail_url ? (
             <img src={item.thumbnail_url} alt={item.label} className="w-full h-full object-cover" />

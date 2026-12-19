@@ -103,7 +103,7 @@ export default function SubtitleEditor({ captions: initial, onSave }: Props) {
               <div className="p-3 space-y-3">
                 {scene.entries.map(({ caption, index }) => (
                   <div key={index} className="border rounded-md p-3 space-y-2">
-                    <div className="flex items-center gap-3">
+                    <div className="flex flex-col sm:flex-row sm:items-center gap-3">
                       <div className="space-y-1">
                         <p className="text-[11px] font-semibold uppercase tracking-widest text-muted-foreground select-none">Start (sec)</p>
                         <input
