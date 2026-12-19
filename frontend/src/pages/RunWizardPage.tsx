@@ -7,10 +7,12 @@ import { Skeleton } from '@/components/ui/skeleton'
 import StepContentPanel from '@/components/StepContentPanel'
 import WizardStepper from '@/components/WizardStepper'
 import { firstReachableStepId, isStepReachable, nextStepId, previousStepId } from '@/lib/wizard'
+import { useIsMobile } from '@/lib/useIsMobile'
 
 export default function RunWizardPage() {
   const { domain = '', runId = '', stepId = '' } = useParams<{ domain: string; runId: string; stepId: string }>()
   const navigate = useNavigate()
+  const isMobile = useIsMobile()
   const [searchParams] = useSearchParams()
   const owner = searchParams.get('owner') ?? undefined
   const ownerSuffix = owner ? `?owner=${encodeURIComponent(owner)}` : ''
@@ -90,11 +92,16 @@ export default function RunWizardPage() {
   return (
     <div className="flex flex-col" style={{ height: 'calc(100vh - 56px)' }}>
       {/* Sub-header */}
-      <div className="border-b px-4 py-3 flex items-center justify-between shrink-0 bg-background">
-        <Button variant="ghost" size="sm" className="gap-1.5 -ml-1" onClick={() => navigate(`/tasks/${domain}/${runId}${ownerSuffix}`)}>
-          <ArrowLeft className="w-4 h-4" /> View in classic
+      <div className="border-b px-4 py-3 flex items-center justify-between gap-3 shrink-0 bg-background">
+        <Button
+          variant="ghost"
+          size="sm"
+          className="gap-1.5 -ml-1 shrink-0"
+          onClick={() => navigate(isMobile ? '/tasks' : `/tasks/${domain}/${runId}${ownerSuffix}`)}
+        >
+          <ArrowLeft className="w-4 h-4" /> {isMobile ? 'Back to runs' : 'View in classic'}
         </Button>
-        <span className="text-sm text-muted-foreground">Wizard · {domain.replace('_', ' ')} / {runId}</span>
+        <span className="text-sm text-muted-foreground truncate min-w-0">Wizard · {domain.replace('_', ' ')} / {runId}</span>
       </div>
 
       {/* Progress stepper */}

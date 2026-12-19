@@ -33,10 +33,10 @@ function UserMenu() {
     <div ref={containerRef} className="relative">
       <button
         onClick={() => setOpen((o) => !o)}
-        className="flex items-center gap-1.5 px-3 py-1.5 rounded-md text-sm font-medium text-muted-foreground hover:text-foreground hover:bg-accent transition-colors"
+        className="flex items-center gap-1.5 px-2 sm:px-3 py-1.5 rounded-md text-xs sm:text-sm font-medium text-muted-foreground hover:text-foreground hover:bg-accent transition-colors min-w-0"
       >
-        {user.user_id}
-        <span className="text-xs">▾</span>
+        <span className="truncate max-w-[6rem] sm:max-w-none">{user.user_id}</span>
+        <span className="text-xs shrink-0">▾</span>
       </button>
       {open && (
         <div className="absolute right-0 mt-1 w-56 rounded-md border bg-popover shadow-md py-1 z-50">
@@ -76,15 +76,15 @@ export default function Layout() {
               ⚠ AI MOCK MODE ON — placeholder outputs only
             </div>
           )}
-          <div className="max-w-7xl mx-auto px-4 h-14 flex items-center justify-between">
-            <span className="font-semibold text-foreground tracking-tight">VidLife</span>
-            <div className="flex items-center gap-2">
-              <nav className="flex items-center gap-1">
+          <div className="max-w-7xl mx-auto px-3 sm:px-4 h-14 flex items-center justify-between gap-2">
+            <span className="font-semibold text-foreground tracking-tight text-sm sm:text-base shrink-0">VidLife</span>
+            <div className="flex items-center gap-1 sm:gap-2 min-w-0">
+              <nav className="flex items-center gap-0.5 sm:gap-1">
                 <NavLink
                   to="/"
                   end
                   className={({ isActive }) =>
-                    cn('px-3 py-1.5 rounded-md text-sm font-medium transition-colors',
+                    cn('px-2 sm:px-3 py-1.5 rounded-md text-xs sm:text-sm font-medium transition-colors',
                       isActive
                         ? 'bg-primary text-primary-foreground'
                         : 'text-muted-foreground hover:text-foreground hover:bg-accent')
@@ -95,7 +95,7 @@ export default function Layout() {
                 <NavLink
                   to="/tasks"
                   className={({ isActive }) =>
-                    cn('px-3 py-1.5 rounded-md text-sm font-medium transition-colors',
+                    cn('px-2 sm:px-3 py-1.5 rounded-md text-xs sm:text-sm font-medium transition-colors',
                       isActive
                         ? 'bg-primary text-primary-foreground'
                         : 'text-muted-foreground hover:text-foreground hover:bg-accent')
@@ -107,7 +107,7 @@ export default function Layout() {
                   <NavLink
                     to="/settings"
                     className={({ isActive }) =>
-                      cn('px-3 py-1.5 rounded-md text-sm font-medium transition-colors',
+                      cn('px-2 sm:px-3 py-1.5 rounded-md text-xs sm:text-sm font-medium transition-colors',
                         isActive
                           ? 'bg-primary text-primary-foreground'
                           : 'text-muted-foreground hover:text-foreground hover:bg-accent')
@@ -117,7 +117,7 @@ export default function Layout() {
                   </NavLink>
                 )}
               </nav>
-              <div className="h-4 w-px bg-border" />
+              <div className="hidden sm:block h-4 w-px bg-border" />
               <UserMenu />
             </div>
           </div>

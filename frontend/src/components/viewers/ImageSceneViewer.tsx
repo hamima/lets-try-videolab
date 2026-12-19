@@ -41,7 +41,10 @@ function Lightbox({ url, label, onClose }: { url: string; label: string; onClose
       className="fixed inset-0 z-50 bg-black/80 flex items-center justify-center p-4"
       onClick={onClose}
     >
-      <button className="absolute top-4 right-4 text-white/70 hover:text-white" onClick={onClose}>
+      <button
+        className="absolute top-3 right-3 p-2 rounded-full text-white/70 hover:text-white hover:bg-white/10"
+        onClick={onClose}
+      >
         <X className="w-6 h-6" />
       </button>
       <img
@@ -83,7 +86,7 @@ function AssetImageCard({
   return (
     <>
       <div className="space-y-2">
-        <div className="grid grid-cols-2 gap-2">
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
           <div
             className="relative rounded-md overflow-hidden border bg-muted cursor-zoom-in aspect-video"
             onClick={() => setLightbox(true)}

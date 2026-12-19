@@ -20,7 +20,7 @@ export default function ImageGridViewer({ images }: Props) {
 
   return (
     <>
-      <div className="grid grid-cols-2 gap-3">
+      <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
         {images.map((img) => (
           <button
             key={img.path}
@@ -47,7 +47,7 @@ export default function ImageGridViewer({ images }: Props) {
           onClick={() => setLightbox(null)}
         >
           <button
-            className="absolute top-4 right-4 text-white/70 hover:text-white"
+            className="absolute top-3 right-3 p-2 rounded-full text-white/70 hover:text-white hover:bg-white/10"
             onClick={() => setLightbox(null)}
           >
             <X className="w-6 h-6" />

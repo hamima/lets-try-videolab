@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { useNavigate, useParams, useSearchParams } from 'react-router-dom'
+import { Navigate, useNavigate, useParams, useSearchParams } from 'react-router-dom'
 import { ArrowLeft, Loader2, Plus, Compass } from 'lucide-react'
 import { getRunStatus, runStep, startRun, type RunStatus, type StepDetail } from '@/api/tasks'
 import { Button } from '@/components/ui/button'
@@ -8,6 +8,7 @@ import { Skeleton } from '@/components/ui/skeleton'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
 import StepContentPanel from '@/components/StepContentPanel'
 import { firstReachableStepId, isStepReachable } from '@/lib/wizard'
+import { useIsMobile } from '@/lib/useIsMobile'
 import { cn } from '@/lib/utils'
 
 // ─── Domain colours (same as list page) ─────────────────────────────────────
@@ -47,6 +48,7 @@ export default function RunDetailPage() {
   const [searchParams] = useSearchParams()
   const owner = searchParams.get('owner') ?? undefined
 
+  const isMobile = useIsMobile()
   const [run, setRun] = useState<RunStatus | null>(null)
   const [loading, setLoading] = useState(true)
   const [selectedStep, setSelectedStep] = useState<StepDetail | null>(null)
@@ -118,6 +120,15 @@ export default function RunDetailPage() {
       const res = await startRun(domain, true)
       navigate(`/tasks/${res.domain}/${res.run_id}`)
     } catch {}
+  }
+
+  // Classic view doesn't fit small screens — once the run has loaded, send
+  // mobile viewports straight into the wizard at the same step the manual
+  // "Wizard View" button would pick. Desktop/wide viewports are unaffected;
+  // widening back out of mobile does not force a redirect back to classic.
+  if (!loading && run && isMobile) {
+    const ownerSuffix = owner ? `?owner=${encodeURIComponent(owner)}` : ''
+    return <Navigate to={`/tasks/${domain}/${runId}/wizard/${firstReachableStepId(run.steps)}${ownerSuffix}`} replace />
   }
 
   const date = run?.run_id
