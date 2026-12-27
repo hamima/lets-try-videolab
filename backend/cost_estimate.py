@@ -1,13 +1,17 @@
 """
 backend/cost_estimate.py — Rough cost estimation for a pipeline run, based on
-the user-selected duration range and video/image split (see GeneratePage's
-duration/split sliders).
+the user-selected platform, duration range, and video/image split (see
+GenerateFlow's platform picker and duration/split sliders).
 
 This is inherently approximate: true token counts aren't knowable before a
 run actually executes. The formula below blends a few per-unit rates
 (calibrated against real OpenRouter pricing, see comments below) into a
 single $/minute figure per cost driver, following the same "plain constants
 + a small pure function" style as backend/open_router/models.py.
+
+The public API (estimate_cost_range) takes duration in seconds — matching
+VideoConfig's wire format, which is seconds for every platform — and
+converts to minutes internally for this per-minute formula.
 
     total_cost = flat_overhead
                + narration_rate * total_minutes
@@ -17,13 +21,22 @@ single $/minute figure per cost driver, following the same "plain constants
 Where:
     video_minutes = total_minutes * (video_split_percent / 100)
     image_minutes = total_minutes * (1 - video_split_percent / 100)
+    video_rate     = VIDEO_RATE_PER_MINUTE_BY_RESOLUTION[video_resolution],
+                     since the selected platform determines the AI-video
+                     resolution (and therefore its $/second rate)
 """
 
 # ─────────────────────────────────────────────────────────────
-# Video (alibaba/wan-3.0, image-to-video, 720p — Step 9)
+# Video (alibaba/wan-3.0, image-to-video — Step 9)
 # ─────────────────────────────────────────────────────────────
-# $0.10/second at 720p (see open_router/models.py's VIDEO_MODEL_RESOLUTION).
-VIDEO_RATE_PER_MINUTE = 0.10 * 60  # $6.00/min
+# $0.10/second at 720p, $0.20/second at 1080p (see
+# open_router/models.py's VIDEO_MODEL_RESOLUTION). Which tier applies
+# depends on the selected platform's default resolution — see
+# platform_config.py.
+VIDEO_RATE_PER_MINUTE_BY_RESOLUTION = {
+    "720p": 0.10 * 60,   # $6.00/min
+    "1080p": 0.20 * 60,  # $12.00/min
+}
 
 # ─────────────────────────────────────────────────────────────
 # Static images (google/gemini-3.1-flash-image — Step 7)
@@ -85,19 +98,24 @@ FLAT_OVERHEAD = (
 )
 
 
-def estimate_cost(total_minutes: float, video_split_percent: int) -> float:
+def estimate_cost(total_minutes: float, video_split_percent: int, video_resolution: str = "720p") -> float:
+    video_rate_per_minute = VIDEO_RATE_PER_MINUTE_BY_RESOLUTION.get(
+        video_resolution, VIDEO_RATE_PER_MINUTE_BY_RESOLUTION["720p"]
+    )
     video_minutes = total_minutes * (video_split_percent / 100)
     image_minutes = total_minutes * (1 - video_split_percent / 100)
     return (
         FLAT_OVERHEAD
         + NARRATION_RATE_PER_MINUTE * total_minutes
-        + VIDEO_RATE_PER_MINUTE * video_minutes
+        + video_rate_per_minute * video_minutes
         + IMAGE_RATE_PER_MINUTE * image_minutes
     )
 
 
-def estimate_cost_range(duration_min_minutes: int, duration_max_minutes: int, video_split_percent: int) -> dict:
+def estimate_cost_range(
+    duration_min_seconds: int, duration_max_seconds: int, video_split_percent: int, video_resolution: str = "720p"
+) -> dict:
     return {
-        "min_cost": round(estimate_cost(duration_min_minutes, video_split_percent), 2),
-        "max_cost": round(estimate_cost(duration_max_minutes, video_split_percent), 2),
+        "min_cost": round(estimate_cost(duration_min_seconds / 60, video_split_percent, video_resolution), 2),
+        "max_cost": round(estimate_cost(duration_max_seconds / 60, video_split_percent, video_resolution), 2),
     }

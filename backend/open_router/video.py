@@ -12,6 +12,8 @@ import mimetypes
 import time
 from pathlib import Path
 
+import requests
+
 from . import client, models
 
 
@@ -26,6 +28,7 @@ def generate_video(
     duration_seconds: int = 5,
     model: str = models.VIDEO_MODEL,
     resolution: str = models.VIDEO_MODEL_RESOLUTION,
+    aspect_ratio: str | None = None,
     poll_interval: float = 5.0,
     max_wait_seconds: float = 600.0,
 ) -> bytes:
@@ -35,20 +38,29 @@ def generate_video(
     if model == models.VIDEO_MODEL:
         duration_seconds = _nearest_supported_duration(duration_seconds, models.VIDEO_MODEL_SUPPORTED_DURATIONS)
 
-    submit_resp = client.post(
-        "/videos",
-        api_key,
-        json={
-            "model": model,
-            "prompt": prompt,
-            "duration": duration_seconds,
-            "resolution": resolution,
-            "frame_images": [
-                {"type": "image_url", "image_url": {"url": data_uri}, "frame_type": "first_frame"}
-            ],
-        },
-        timeout=30,
-    )
+    payload = {
+        "model": model,
+        "prompt": prompt,
+        "duration": duration_seconds,
+        "resolution": resolution,
+        "frame_images": [
+            {"type": "image_url", "image_url": {"url": data_uri}, "frame_type": "first_frame"}
+        ],
+    }
+    if aspect_ratio:
+        payload["aspect_ratio"] = aspect_ratio
+
+    try:
+        submit_resp = client.post("/videos", api_key, json=payload, timeout=30)
+    except requests.HTTPError:
+        # aspect_ratio support is model-dependent — some models 400 on an
+        # unsupported value. Retry once without it; Ken Burns only re-crops
+        # ai_image assets, so a mismatched ai_video asset here is a visible
+        # (but non-fatal) quality regression rather than a failed run.
+        if not aspect_ratio:
+            raise
+        payload.pop("aspect_ratio")
+        submit_resp = client.post("/videos", api_key, json=payload, timeout=30)
     job = submit_resp.json()
     job_id = job["id"]
     polling_url = job["polling_url"]

@@ -11,6 +11,8 @@ Break the script into scenes.
 
 Plan a total video length {{duration_range}}, choosing scene count and per-scene duration accordingly.
 
+{{pacing_guidance}}
+
 For every sentence identify:
 
 
