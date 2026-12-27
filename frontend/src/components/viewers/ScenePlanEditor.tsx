@@ -91,7 +91,7 @@ export default function ScenePlanEditor({ scenes: initial, onSave }: Props) {
             {/* Scene header */}
             <button
               onClick={() => toggleScene(si)}
-              className="w-full flex items-center justify-between px-4 py-2.5 bg-muted/40 hover:bg-muted/70 transition-colors text-left"
+              className="w-full flex items-center justify-between px-4 py-3.5 sm:py-2.5 bg-muted/40 hover:bg-muted/70 transition-colors text-left"
             >
               <span className="text-xs font-bold uppercase tracking-widest text-foreground">
                 Scene {scene.id}
@@ -100,12 +100,12 @@ export default function ScenePlanEditor({ scenes: initial, onSave }: Props) {
                 </span>
               </span>
               {sceneOpen
-                ? <ChevronDown className="w-3.5 h-3.5 text-muted-foreground" />
-                : <ChevronRight className="w-3.5 h-3.5 text-muted-foreground" />}
+                ? <ChevronDown className="w-4 h-4 sm:w-3.5 sm:h-3.5 text-muted-foreground shrink-0" />
+                : <ChevronRight className="w-4 h-4 sm:w-3.5 sm:h-3.5 text-muted-foreground shrink-0" />}
             </button>
 
             {sceneOpen && (
-              <div className="p-3 space-y-2">
+              <div className="p-3 space-y-3 sm:space-y-2">
                 {scene.beats.map((beat, bi) => {
                   const beatKey = `${si}-${bi}`
                   const beatOpen = expandedBeats.has(beatKey)
@@ -119,7 +119,7 @@ export default function ScenePlanEditor({ scenes: initial, onSave }: Props) {
                       {/* Beat header */}
                       <button
                         onClick={() => toggleBeat(beatKey)}
-                        className="w-full flex items-center justify-between px-3 py-2 bg-background hover:bg-muted/50 transition-colors text-left"
+                        className="w-full flex items-center justify-between px-3 py-3.5 sm:py-2 bg-background hover:bg-muted/50 transition-colors text-left"
                       >
                         <span className="flex items-center gap-2 min-w-0">
                           <span className="text-[11px] font-semibold text-muted-foreground shrink-0">
@@ -132,12 +132,12 @@ export default function ScenePlanEditor({ scenes: initial, onSave }: Props) {
                           )}
                         </span>
                         {beatOpen
-                          ? <ChevronDown className="w-3 h-3 text-muted-foreground shrink-0" />
-                          : <ChevronRight className="w-3 h-3 text-muted-foreground shrink-0" />}
+                          ? <ChevronDown className="w-4 h-4 sm:w-3 sm:h-3 text-muted-foreground shrink-0" />
+                          : <ChevronRight className="w-4 h-4 sm:w-3 sm:h-3 text-muted-foreground shrink-0" />}
                       </button>
 
                       {beatOpen && (
-                        <div className="px-3 py-3 space-y-3 border-t">
+                        <div className="px-3 py-4 sm:py-3 space-y-4 sm:space-y-3 border-t">
                           {BEAT_FIELDS.map(({ key, label, numeric }) => (
                             <div key={key} className="space-y-1">
                               <p className="text-[11px] font-semibold uppercase tracking-widest text-muted-foreground select-none">
