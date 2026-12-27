@@ -196,8 +196,9 @@ export async function listRuns(domain?: string): Promise<RunSummary[]> {
 }
 
 export interface VideoConfig {
-  duration_min_minutes: number
-  duration_max_minutes: number
+  platform: string
+  duration_min_seconds: number
+  duration_max_seconds: number
   video_split_percent: number
 }
 
@@ -225,9 +226,10 @@ export async function estimateCost(
   durationMin: number,
   durationMax: number,
   videoSplitPercent: number,
+  platform: string,
 ): Promise<CostEstimate> {
   const { data } = await http.get<CostEstimate>('/estimate-cost', {
-    params: { duration_min: durationMin, duration_max: durationMax, video_split: videoSplitPercent },
+    params: { duration_min: durationMin, duration_max: durationMax, video_split: videoSplitPercent, platform },
   })
   return data
 }

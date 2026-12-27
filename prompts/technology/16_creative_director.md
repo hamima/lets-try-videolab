@@ -107,7 +107,7 @@ Available SFX names: whoosh_light, whoosh_heavy, bass_drop, boom_impact, reveal_
 
 CREATIVE PRINCIPLES:
 - Choose assets that best match the scene's EMOTION and PURPOSE
-- Prefer landscape (16:9) clips over portrait — this is a YouTube documentary
+{{orientation_preference}}
 - Prefer higher resolution variants when available (use the BEST recommendation from inventory)
 - If a scene has multiple assets (asset_1, asset_2), pick the one whose visual goal best fits the narration moment
 - Maintain visual variety — avoid choosing the same style consecutively
@@ -153,18 +153,7 @@ COMMON MISTAKES (DO NOT DO THESE):
 ---
 
 
-ASPECT RATIO GUIDE (from the asset naming):
-- q1_v1, q1_v2, q1_v3, q1_v4 = different video results from the same search query. Each is a DIFFERENT clip — check their individual resolution and duration in the inventory to pick the best one per scene
-- Gemini_Generated_Image_*.png = AI generated image (check resolution in inventory)
-- Portrait assets (height > width) = will be center-cropped to landscape. Acceptable but not ideal
-- Higher resolution is always better (1920x1080 > 640x360 > 426x240)
-
-
-SELECTION PRIORITY:
-1. q1 or q2 variants (landscape, good resolution)
-2. Gemini-generated images (usually high-res landscape)
-3. q4 if no q1/q2 available
-4. q3 only if nothing else exists (will need letterboxing)
+{{orientation_selection_guidance}}
 
 
 ---

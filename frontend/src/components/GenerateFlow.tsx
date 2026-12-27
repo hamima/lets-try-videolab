@@ -4,6 +4,8 @@ import { Loader2, RefreshCw, X } from 'lucide-react'
 import { deleteRun, estimateCost, getRunStatus, getStepContent, runStep, startRun } from '@/api/tasks'
 import type { CostEstimate } from '@/api/tasks'
 import { DOMAIN_DESCRIPTIONS } from '@/lib/domainDescriptions'
+import { PLATFORMS, DEFAULT_PLATFORM, platformSpec, formatDurationRange } from '@/lib/platformConfig'
+import type { Platform } from '@/lib/platformConfig'
 import { Button } from '@/components/ui/button'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from '@/components/ui/card'
@@ -12,13 +14,6 @@ import { ScrollArea } from '@/components/ui/scroll-area'
 import { Slider } from '@/components/ui/slider'
 import { Skeleton } from '@/components/ui/skeleton'
 import MarkdownViewer from '@/components/viewers/MarkdownViewer'
-
-// ─── Duration/split defaults ────────────────────────────────────────────────
-
-const DURATION_MIN = 2
-const DURATION_MAX = 30
-const DEFAULT_DURATION_RANGE: [number, number] = [3, 6]
-const DEFAULT_VIDEO_SPLIT_PERCENT = 25
 
 // ─── Constants ────────────────────────────────────────────────────────────────
 
@@ -81,8 +76,23 @@ export default function GenerateFlow({ onClose }: GenerateFlowProps) {
 
   // Form state
   const [domain, setDomain] = useState('political')
-  const [durationRange, setDurationRange] = useState<[number, number]>(DEFAULT_DURATION_RANGE)
-  const [videoSplitPercent, setVideoSplitPercent] = useState(DEFAULT_VIDEO_SPLIT_PERCENT)
+  const [platform, setPlatform] = useState<Platform>(DEFAULT_PLATFORM)
+  const [durationRange, setDurationRange] = useState<[number, number]>(() => {
+    const spec = platformSpec(DEFAULT_PLATFORM)
+    return [spec.defaultDurationMinSeconds, spec.defaultDurationMaxSeconds]
+  })
+  const [videoSplitPercent, setVideoSplitPercent] = useState(() => platformSpec(DEFAULT_PLATFORM).defaultVideoSplitPercent)
+
+  // Switching platform resets duration/split to that platform's defaults
+  // rather than attempting to convert/clamp the prior value (e.g. a
+  // "10-15 min" YouTube selection doesn't carry over as some converted
+  // seconds value when switching to TikTok).
+  function handlePlatformChange(next: Platform) {
+    setPlatform(next)
+    const spec = platformSpec(next)
+    setDurationRange([spec.defaultDurationMinSeconds, spec.defaultDurationMaxSeconds])
+    setVideoSplitPercent(spec.defaultVideoSplitPercent)
+  }
 
   // Flow state
   const [stage, setStage] = useState<Stage>('form')
@@ -100,13 +110,13 @@ export default function GenerateFlow({ onClose }: GenerateFlowProps) {
   useEffect(() => {
     setCostLoading(true)
     const handle = setTimeout(() => {
-      estimateCost(durationMin, durationMax, videoSplitPercent)
+      estimateCost(durationMin, durationMax, videoSplitPercent, platform)
         .then(setCostEstimate)
         .catch(() => setCostEstimate(null))
         .finally(() => setCostLoading(false))
     }, 400)
     return () => clearTimeout(handle)
-  }, [durationMin, durationMax, videoSplitPercent])
+  }, [durationMin, durationMax, videoSplitPercent, platform])
 
   function stopPolling() {
     if (pollRef.current) { clearInterval(pollRef.current); pollRef.current = null }
@@ -148,8 +158,9 @@ export default function GenerateFlow({ onClose }: GenerateFlowProps) {
   async function handleStart() {
     setError(null)
     const videoConfig = {
-      duration_min_minutes: durationMin,
-      duration_max_minutes: durationMax,
+      platform,
+      duration_min_seconds: durationMin,
+      duration_max_seconds: durationMax,
       video_split_percent: videoSplitPercent,
     }
     // Every generate is a fresh start: preview flow — run step 1 only, then
@@ -278,6 +289,29 @@ export default function GenerateFlow({ onClose }: GenerateFlowProps) {
       </CardHeader>
       <CardContent className="space-y-5">
         <div className="space-y-1.5">
+          <Label>Platform</Label>
+          <div className="flex flex-wrap gap-1.5">
+            {PLATFORMS.map((p) => (
+              <button
+                key={p.value}
+                type="button"
+                onClick={() => handlePlatformChange(p.value)}
+                className={`px-3 py-1.5 rounded-md border text-xs font-medium transition-colors ${
+                  platform === p.value
+                    ? 'bg-primary text-primary-foreground border-primary'
+                    : 'bg-background text-foreground border-input hover:bg-muted/50'
+                }`}
+              >
+                {p.label}
+              </button>
+            ))}
+          </div>
+          <p className="text-xs text-muted-foreground">
+            {platformSpec(platform).width}×{platformSpec(platform).height} · {platformSpec(platform).resolution}
+          </p>
+        </div>
+
+        <div className="space-y-1.5">
           <Label>Domain</Label>
           <Select value={domain} onValueChange={setDomain}>
             <SelectTrigger>
@@ -300,12 +334,12 @@ export default function GenerateFlow({ onClose }: GenerateFlowProps) {
         <div className="space-y-1.5">
           <div className="flex items-center justify-between">
             <Label>Video Length</Label>
-            <span className="text-xs text-muted-foreground">{durationMin} – {durationMax} min</span>
+            <span className="text-xs text-muted-foreground">{formatDurationRange(platform, durationMin, durationMax)}</span>
           </div>
           <Slider
-            min={DURATION_MIN}
-            max={DURATION_MAX}
-            step={1}
+            min={platformSpec(platform).durationMinSeconds}
+            max={platformSpec(platform).durationMaxSeconds}
+            step={platformSpec(platform).durationDisplayUnit === 'minutes' ? 60 : 1}
             value={durationRange}
             onValueChange={(v: number[]) => setDurationRange([v[0], v[1]])}
           />

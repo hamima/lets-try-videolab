@@ -15,6 +15,8 @@ Write a single animation description for this EXACT static image (image-to-video
 MOTION GUIDANCE:
 Describe ONLY camera motion and small in-frame changes (push, pull, drift, orbit, rack focus, parallax, subtle environmental motion like smoke/light/water/cloth) applied to the subject and composition already described in the image prompt above. Do NOT introduce new subjects, objects, locations, or scene content that aren't already present in the image prompt — the visual goal and story excerpt are context for tone only, not a license to invent a different scene. Choose whichever motion best serves this specific shot; do not default to a generic zoom.
 
+{{composition_guidance}}
+
 TONE: Dramatic, weighty, and cinematic. The movement should evoke the passage of time and the gravity of historical events — majestic and unhurried.
 
 OUTPUT FORMAT:

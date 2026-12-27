@@ -26,6 +26,8 @@ import auth
 import cost_estimate
 import subtitles
 from auth import CurrentUser
+from platform_config import DEFAULT_PLATFORM, PLATFORM_CONFIG, format_duration_range, metadata_instructions
+from platform_config import platform_config as _platform_config
 
 
 # ─────────────────────────────────────────────────────────────
@@ -92,6 +94,34 @@ DOMAIN_VOICE_MAP = {
 }
 
 SUPPORTED_DOMAINS = list(DOMAIN_VOICE_MAP.keys())
+
+
+# ─────────────────────────────────────────────────────────────
+# Video config — back-compat normalization
+# ─────────────────────────────────────────────────────────────
+
+def _normalize_video_config(video_config: Optional[dict]) -> dict:
+    """Back-compat seam: runs created before the platform feature existed
+    have no 'platform' or '*_seconds' fields in their saved video_config
+    (some may instead have the legacy 'duration_min_minutes'/
+    'duration_max_minutes' fields). Treat anything missing as YouTube
+    long-form — the only behavior that existed before this feature
+    shipped — so old/in-flight runs keep working without migration."""
+    video_config = dict(video_config or {})
+    platform = video_config.get("platform") or DEFAULT_PLATFORM
+    cfg = _platform_config(platform)
+
+    if "duration_min_seconds" not in video_config:
+        if "duration_min_minutes" in video_config:
+            video_config["duration_min_seconds"] = video_config["duration_min_minutes"] * 60
+            video_config["duration_max_seconds"] = video_config["duration_max_minutes"] * 60
+        else:
+            video_config["duration_min_seconds"] = cfg["default_duration_min_seconds"]
+            video_config["duration_max_seconds"] = cfg["default_duration_max_seconds"]
+
+    video_config.setdefault("platform", platform)
+    video_config.setdefault("video_split_percent", cfg["default_video_split_percent"])
+    return video_config
 
 
 # ─────────────────────────────────────────────────────────────
@@ -318,11 +348,13 @@ def _run_gemini_step(step: dict, ws: Path, state: dict) -> None:
         prompt = prompt.replace("{{" + var_name + "}}", src.read_text())
 
     if step["id"] == "3":
-        video_config = state.get("video_config") or {}
-        duration_min = video_config.get("duration_min_minutes", 2)
-        duration_max = video_config.get("duration_max_minutes", 30)
-        duration_range = f"between {duration_min} and {duration_max} minutes"
+        video_config = _normalize_video_config(state.get("video_config"))
+        platform = video_config["platform"]
+        duration_range = format_duration_range(
+            platform, video_config["duration_min_seconds"], video_config["duration_max_seconds"]
+        )
         prompt = prompt.replace("{{duration_range}}", duration_range)
+        prompt = prompt.replace("{{pacing_guidance}}", _platform_config(platform)["pacing_guidance"])
 
     if step["id"] == "4":
         scene_plan_path = ws / "scene_plan.md"
@@ -331,11 +363,24 @@ def _run_gemini_step(step: dict, ws: Path, state: dict) -> None:
             for scene in _parse_scene_plan(scene_plan_path.read_text()):
                 for beat in scene.get("beats", []):
                     total_seconds += _duration_to_seconds(beat.get("duration", ""))
-        video_config = state.get("video_config") or {}
-        video_split_percent = video_config.get("video_split_percent", 25)
+        video_config = _normalize_video_config(state.get("video_config"))
+        video_split_percent = video_config["video_split_percent"]
         target_ai_video_seconds = round(total_seconds * video_split_percent / 100)
         prompt = prompt.replace("{{total_duration_seconds}}", str(total_seconds))
         prompt = prompt.replace("{{target_ai_video_seconds}}", str(target_ai_video_seconds))
+        cfg = _platform_config(video_config["platform"])
+        prompt = prompt.replace("{{composition_guidance}}", cfg["composition_guidance"])
+        prompt = prompt.replace("{{aspect_ratio_tag}}", cfg["aspect_ratio_tag"])
+
+    if step["id"] == "16":
+        video_config = _normalize_video_config(state.get("video_config"))
+        cfg = _platform_config(video_config["platform"])
+        prompt = prompt.replace("{{orientation_preference}}", cfg["orientation_preference"])
+        prompt = prompt.replace("{{orientation_selection_guidance}}", cfg["orientation_selection_guidance"])
+
+    if step["id"] == "19":
+        video_config = _normalize_video_config(state.get("video_config"))
+        prompt = prompt.replace("{{platform_metadata_instructions}}", metadata_instructions(video_config["platform"]))
 
     text = _gemini_generate(prompt)
 
@@ -474,6 +519,9 @@ def _run_imagen_generation(step: dict, ws: Path, state: dict, clean: bool = Fals
     if not generated_txts:
         return
 
+    platform_cfg = _platform_config(_normalize_video_config(state.get("video_config"))["platform"])
+    aspect_ratio = platform_cfg["aspect_ratio"]
+
     if USE_OPENROUTER():
         from open_router.image import generate_image
         api_key = OPENROUTER_API_KEY()
@@ -486,7 +534,7 @@ def _run_imagen_generation(step: dict, ws: Path, state: dict, clean: bool = Fals
                 continue
             image_prompt = txt_file.read_text().strip()
             try:
-                out_img.write_bytes(generate_image(image_prompt, api_key=api_key))
+                out_img.write_bytes(generate_image(image_prompt, api_key=api_key, aspect_ratio=aspect_ratio))
             except Exception as e:
                 blocked_marker.write_text(str(e))
         return
@@ -508,10 +556,17 @@ def _run_imagen_generation(step: dict, ws: Path, state: dict, clean: bool = Fals
             continue
         image_prompt = txt_file.read_text().strip()
         try:
+            # GenerateImagesConfig's aspect_ratio support is model/SDK-version
+            # dependent — fall back to the model's default aspect ratio (and
+            # rely on Ken Burns' crop-to-fill) rather than failing the run.
+            try:
+                images_config = types.GenerateImagesConfig(number_of_images=1, aspect_ratio=aspect_ratio)
+            except TypeError:
+                images_config = types.GenerateImagesConfig(number_of_images=1)
             response = client.models.generate_images(
                 model=IMAGEN_MODEL,
                 prompt=image_prompt,
-                config=types.GenerateImagesConfig(number_of_images=1),
+                config=images_config,
             )
             if response.generated_images:
                 out_img.write_bytes(response.generated_images[0].image.image_bytes)
@@ -575,6 +630,7 @@ def _run_animation_prompt_step(step: dict, ws: Path, state: dict, clean: bool = 
     story_excerpt = story_path.read_text()[:500].strip() if story_path.exists() else ""
 
     prompt_template = resolve_prompt_file("8", domain).read_text()
+    composition_guidance = _platform_config(_normalize_video_config(state.get("video_config"))["platform"])["composition_guidance"]
 
     assets_dir = ws / "assets"
     if not assets_dir.exists():
@@ -624,6 +680,7 @@ def _run_animation_prompt_step(step: dict, ws: Path, state: dict, clean: bool = 
             .replace("{{asset_type}}", "ai_video")
             .replace("{{story_excerpt}}", story_excerpt)
             .replace("{{duration}}", duration)
+            .replace("{{composition_guidance}}", composition_guidance)
         )
 
         try:
@@ -685,6 +742,17 @@ def _animate_single_asset(asset_dir: Path) -> Path:
     meta = json.loads(meta_path.read_text()) if meta_path.exists() else {}
     asset_type = meta.get("asset_type")
 
+    # asset_dir is always ws/assets/scene_X/asset_Y — walk back up to the
+    # workspace to read its video_config, since this function is also
+    # called standalone (re-animate-one-asset endpoint) without a `state`
+    # dict already in scope.
+    ws = asset_dir.parents[2]
+    try:
+        video_config = _normalize_video_config(load_state(ws).get("video_config"))
+    except Exception:
+        video_config = _normalize_video_config(None)
+    platform_cfg = _platform_config(video_config["platform"])
+
     if asset_type != "ai_video":
         static_asset = asset_dir / "image.png"
         if not static_asset.exists():
@@ -697,7 +765,10 @@ def _animate_single_asset(asset_dir: Path) -> Path:
         if intensity is None:
             intensity = 0.2
         duration_seconds = _duration_to_seconds(meta.get("duration", "5 seconds"))
-        render_ken_burns(static_asset, out_mp4, direction, intensity, duration_seconds)
+        render_ken_burns(
+            static_asset, out_mp4, direction, intensity, duration_seconds,
+            width=platform_cfg["width"], height=platform_cfg["height"],
+        )
         return out_mp4
 
     resolved = _resolve_animation_inputs(asset_dir)
@@ -709,7 +780,10 @@ def _animate_single_asset(asset_dir: Path) -> Path:
         from open_router.video import generate_video
         api_key = OPENROUTER_API_KEY()
         out_mp4.write_bytes(
-            generate_video(static_asset, final_prompt, api_key=api_key, duration_seconds=duration_seconds)
+            generate_video(
+                static_asset, final_prompt, api_key=api_key, duration_seconds=duration_seconds,
+                resolution=platform_cfg["video_resolution"], aspect_ratio=platform_cfg["aspect_ratio"],
+            )
         )
         return out_mp4
 
@@ -723,7 +797,17 @@ def _animate_single_asset(asset_dir: Path) -> Path:
         submit_resp = _requests.post(
             f"{url}/generate",
             files={"image": (static_asset.name, img_f, "image/png")},
-            data={"prompt": final_prompt, "duration_seconds": duration_seconds},
+            data={
+                "prompt": final_prompt,
+                "duration_seconds": duration_seconds,
+                # Best-effort — the self-hosted RunPod server may not (yet)
+                # honor these; Ken Burns only re-crops ai_image assets, so an
+                # ai_video asset that comes back at the wrong aspect ratio
+                # will visibly mismatch the rest of a short-form run.
+                "width": platform_cfg["width"],
+                "height": platform_cfg["height"],
+                "aspect_ratio": platform_cfg["aspect_ratio"],
+            },
             timeout=30,
         )
     submit_resp.raise_for_status()
@@ -1036,8 +1120,9 @@ def _run_single_step(domain: str, run_id: str, ws: Path, state: dict, step: dict
 # ─────────────────────────────────────────────────────────────
 
 class VideoConfig(BaseModel):
-    duration_min_minutes: int
-    duration_max_minutes: int
+    platform: str = DEFAULT_PLATFORM
+    duration_min_seconds: int
+    duration_max_seconds: int
     video_split_percent: int
 
 
@@ -1072,14 +1157,25 @@ router = APIRouter(prefix="/tasks", tags=["tasks"])
 
 
 @router.get("/estimate-cost")
-def get_cost_estimate(duration_min: int = Query(...), duration_max: int = Query(...), video_split: int = Query(...)):
-    return cost_estimate.estimate_cost_range(duration_min, duration_max, video_split)
+def get_cost_estimate(
+    duration_min: int = Query(...),
+    duration_max: int = Query(...),
+    video_split: int = Query(...),
+    platform: str = Query(DEFAULT_PLATFORM),
+):
+    video_resolution = _platform_config(platform)["video_resolution"]
+    return cost_estimate.estimate_cost_range(duration_min, duration_max, video_split, video_resolution)
 
 
 @router.post("/runs")
 def start_run(body: StartRunRequest, current_user: CurrentUser = Depends(auth.get_current_user)):
     if body.domain not in SUPPORTED_DOMAINS:
         raise HTTPException(status_code=400, detail=f"Unknown domain '{body.domain}'. Supported: {SUPPORTED_DOMAINS}")
+    if body.video_config and body.video_config.platform not in PLATFORM_CONFIG:
+        raise HTTPException(
+            status_code=400,
+            detail=f"Unknown platform '{body.video_config.platform}'. Supported: {list(PLATFORM_CONFIG)}",
+        )
 
     domain = body.domain
     user_id = current_user.user_id
