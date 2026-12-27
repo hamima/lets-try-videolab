@@ -208,6 +208,7 @@ export default function AssetPlanEditor({ scenes: initial, onSave }: Props) {
 
                 <div className="pt-1">
                   <SaveFooter
+                    sticky={false}
                     dirty={dirtyScenes.has(si)}
                     saving={savingScene === si}
                     saved={savedScenes.has(si)}

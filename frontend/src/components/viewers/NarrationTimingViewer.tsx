@@ -68,19 +68,27 @@ export default function NarrationTimingViewer({ data }: Props) {
           scene's pauses below, since the hover-only title tooltip is
           unreachable on touch devices. */}
       <div className="flex h-8 rounded-md overflow-hidden border">
-        {data.scenes.map((scene, i) => (
-          <button
-            key={scene.scene_id}
-            type="button"
-            title={`Scene ${scene.scene_id}: ${formatTime(scene.start_sec)}–${formatTime(scene.end_sec)} (${scene.duration_sec.toFixed(1)}s)`}
-            aria-label={`Scene ${scene.scene_id}, ${scene.duration_sec.toFixed(1)} seconds — tap for details`}
-            onClick={() => scene.internal_pauses.length > 0 && setExpanded((prev) => new Set(prev).add(scene.scene_id))}
-            className={`${SCENE_COLORS[i % SCENE_COLORS.length]} flex items-center justify-center text-[10px] font-semibold text-white border-r border-white/30 last:border-r-0`}
-            style={{ width: `${(scene.duration_sec / data.total_duration_sec) * 100}%` }}
-          >
-            {scene.duration_sec / data.total_duration_sec > 0.035 ? scene.scene_id : ''}
-          </button>
-        ))}
+        {data.scenes.map((scene, i) => {
+          const ratio = scene.duration_sec / data.total_duration_sec
+          // A ratio wide enough to fit the label on desktop may still be too
+          // few actual pixels on a narrow mobile screen — require a larger
+          // ratio before showing the label there.
+          const showDesktop = ratio > 0.035
+          const showMobile = ratio > 0.07
+          return (
+            <button
+              key={scene.scene_id}
+              type="button"
+              title={`Scene ${scene.scene_id}: ${formatTime(scene.start_sec)}–${formatTime(scene.end_sec)} (${scene.duration_sec.toFixed(1)}s)`}
+              aria-label={`Scene ${scene.scene_id}, ${scene.duration_sec.toFixed(1)} seconds — tap for details`}
+              onClick={() => scene.internal_pauses.length > 0 && setExpanded((prev) => new Set(prev).add(scene.scene_id))}
+              className={`${SCENE_COLORS[i % SCENE_COLORS.length]} flex items-center justify-center overflow-hidden whitespace-nowrap text-[10px] font-semibold text-white border-r border-white/30 last:border-r-0`}
+              style={{ width: `${ratio * 100}%` }}
+            >
+              {showDesktop && (showMobile ? scene.scene_id : <span className="hidden sm:inline">{scene.scene_id}</span>)}
+            </button>
+          )
+        })}
       </div>
 
       {/* Per-scene breakdown */}
@@ -95,7 +103,7 @@ export default function NarrationTimingViewer({ data }: Props) {
                 className={`w-full flex items-center flex-wrap gap-x-3 gap-y-1 px-3 py-2 text-left ${hasPauses ? 'hover:bg-muted/50 cursor-pointer' : 'cursor-default'}`}
               >
                 <span className={`w-2 h-2 rounded-full shrink-0 ${SCENE_COLORS[i % SCENE_COLORS.length]}`} />
-                <span className="text-xs font-semibold shrink-0 w-16">Scene {scene.scene_id}</span>
+                <span className="text-xs font-semibold shrink-0 min-w-[3.5rem]">Scene {scene.scene_id}</span>
                 <span className="hidden sm:inline text-xs text-muted-foreground shrink-0">
                   {formatTime(scene.start_sec)} – {formatTime(scene.end_sec)}
                 </span>

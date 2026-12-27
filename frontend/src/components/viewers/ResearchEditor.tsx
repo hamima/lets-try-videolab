@@ -42,16 +42,29 @@ export function SaveFooter({
   saving,
   saved,
   onSave,
+  sticky = true,
 }: {
   dirty: boolean
   saving: boolean
   saved: boolean
   onSave: () => void
+  /** Pin to the bottom of the scroll area on mobile. Set false for footers
+   *  that repeat per-item (e.g. one per expandable scene) — several of
+   *  those pinned at once would stack and overlap. */
+  sticky?: boolean
 }) {
   return (
     <>
-      <Separator />
-      <div className="flex items-center justify-end gap-3 pb-2">
+      <Separator className={sticky ? 'hidden sm:block' : undefined} />
+      <div
+        className={
+          sticky
+            ? `sticky bottom-0 z-10 flex items-center justify-end gap-3 pt-2.5 px-5 -mx-5 border-t bg-background/95 backdrop-blur
+               pb-[max(0.625rem,env(safe-area-inset-bottom))]
+               sm:static sm:border-0 sm:bg-transparent sm:backdrop-blur-none sm:px-0 sm:mx-0 sm:pt-0 sm:pb-2`
+            : 'flex items-center justify-end gap-3 pb-2'
+        }
+      >
         {saved && !dirty && <span className="text-xs text-emerald-600">Saved</span>}
         <Button size="sm" onClick={onSave} disabled={!dirty || saving}>
           {saving ? 'Saving…' : 'Save Changes'}
