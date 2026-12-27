@@ -43,7 +43,20 @@ def generate_music(
         if payload.strip() == b"[DONE]":
             break
         event = json.loads(payload)
-        audio = event.get("choices", [{}])[0].get("delta", {}).get("audio")
+
+        # An error chunk (e.g. Gemini's content filter rejecting the prompt)
+        # comes back as 200 OK with "choices": [] and the real reason under
+        # "error" — surface it instead of letting choices[0] below raise an
+        # opaque IndexError that hides what actually went wrong.
+        error = event.get("error")
+        if error:
+            message = error.get("message") if isinstance(error, dict) else str(error)
+            raise RuntimeError(f"OpenRouter music generation failed: {message}")
+
+        choices = event.get("choices") or []
+        if not choices:
+            continue
+        audio = choices[0].get("delta", {}).get("audio")
         if audio and audio.get("data"):
             chunks.extend(base64.b64decode(audio["data"]))
 
