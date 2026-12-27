@@ -10,6 +10,7 @@ import ResearchEditor from '@/components/viewers/ResearchEditor'
 import ScenePlanEditor from '@/components/viewers/ScenePlanEditor'
 import SubtitleEditor from '@/components/viewers/SubtitleEditor'
 import AssetPlanEditor from '@/components/viewers/AssetPlanEditor'
+import SimpleTextEditor from '@/components/viewers/SimpleTextEditor'
 import AssetFolderViewer from '@/components/viewers/AssetFolderViewer'
 import ImageSceneViewer from '@/components/viewers/ImageSceneViewer'
 import VideoSceneViewer from '@/components/viewers/VideoSceneViewer'
@@ -142,6 +143,11 @@ export default function StepContentPanel({
                 items={content.items}
                 domain={domain}
                 runId={runId}
+              />
+            ) : content.kind === 'text' && step.id === '12' && content.content ? (
+              <SimpleTextEditor
+                content={content.content}
+                onSave={async (text) => { await updateStepContent(domain, runId, step.id, { content: text }, owner); onSaved() }}
               />
             ) : content.kind === 'json' && step.id === '15' && content.content ? (
               <NarrationTimingViewer data={content.content as NarrationTiming} />
