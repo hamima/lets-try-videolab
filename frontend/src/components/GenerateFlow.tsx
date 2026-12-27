@@ -232,12 +232,12 @@ export default function GenerateFlow({ onClose }: GenerateFlowProps) {
 
               {error && <p className="text-sm text-destructive">{error}</p>}
 
-              <div className="flex gap-2">
+              <div className="flex flex-wrap gap-2">
                 <Button variant="outline" className="gap-1.5" onClick={handleRegenerate}>
                   <RefreshCw className="w-3.5 h-3.5" />
                   Try Different Topic
                 </Button>
-                <div className="flex-1" />
+                <div className="hidden sm:block sm:flex-1" />
                 <Button variant="ghost" onClick={handleCancel}>Cancel</Button>
                 <Button onClick={handleApprove}>Approve & Open Pipeline</Button>
               </div>

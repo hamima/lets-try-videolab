@@ -68,15 +68,15 @@ function AnimationPromptCard({
   }
 
   return (
-    <div className="flex gap-4">
+    <div className="flex flex-col sm:flex-row gap-4">
       {item.image_url ? (
         <img
           src={item.image_url}
           alt={item.label}
-          className="w-40 h-40 shrink-0 rounded-md border object-cover bg-muted/20"
+          className="w-40 h-40 shrink-0 rounded-md border object-cover bg-muted/20 mx-auto sm:mx-0"
         />
       ) : (
-        <div className="w-40 h-40 shrink-0 rounded-md border border-dashed flex items-center justify-center text-muted-foreground text-xs">
+        <div className="w-40 h-40 shrink-0 rounded-md border border-dashed flex items-center justify-center text-muted-foreground text-xs mx-auto sm:mx-0">
           No image
         </div>
       )}
