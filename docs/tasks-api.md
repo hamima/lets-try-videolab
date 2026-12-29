@@ -201,12 +201,17 @@ curl -X POST \
 
 ## `POST /tasks/runs/{domain}/{run_id}/assets/{scene_id}/{asset_id}/animate`
 
-Animate (or re-animate) a single Step 9 asset, synchronously. This is the per-asset counterpart to
+Animate (or re-animate) a single Step 9 asset, in the background. This is the per-asset counterpart to
 the batch step 9 run — the frontend's "Animate" / "Re-animate" button calls this endpoint directly
 instead of rerunning the whole step.
 
 If `animated.mp4` already exists for the asset it is deleted first, then regenerated unconditionally
 (there's no "skip if exists" behavior here, unlike the batch step run).
+
+The render itself (Ken-Burns encode, or an OpenRouter/RunPod AI-video call) can take well over a
+minute — RunPod polling alone can run up to 10 — long enough to exceed Cloudflare's edge timeout
+(`524`) if done inline on the request. So this endpoint only *starts* the render in a background
+thread and returns immediately; poll `GET` on the same path (below) for the result.
 
 ### Path parameters
 
@@ -220,7 +225,7 @@ If `animated.mp4` already exists for the asset it is deleted first, then regener
 ### Response `200`
 
 ```json
-{ "url": "/tasks/files/political/2026-08-20_143022/assets/scene_1/asset_1/animated.mp4" }
+{ "status": "running" }
 ```
 
 ### Errors
@@ -229,13 +234,45 @@ If `animated.mp4` already exists for the asset it is deleted first, then regener
 |---|---|
 | `400` | Unknown domain, or no `animated.txt` prompt file found for this asset |
 | `404` | Workspace or asset directory not found |
-| `422` | Animation generation failed (backend/API error) |
+| `409` | This asset is already being animated (a previous call hasn't finished yet) |
 
 ### Example
 
 ```bash
 curl -X POST \
   http://localhost:8080/tasks/runs/political/2026-08-20_143022/assets/1/1/animate
+```
+
+---
+
+## `GET /tasks/runs/{domain}/{run_id}/assets/{scene_id}/{asset_id}/animate`
+
+Poll the result of the background render started by the `POST` above. Same path parameters.
+
+### Response `200`
+
+One of:
+
+```json
+{ "status": "idle" }
+```
+```json
+{ "status": "running" }
+```
+```json
+{ "status": "done", "url": "/tasks/files/political/2026-08-20_143022/assets/scene_1/asset_1/animated.mp4" }
+```
+```json
+{ "status": "failed", "error": "No static asset (image.png) found for Ken-Burns render" }
+```
+
+`idle` means no animate job has been started for this asset since the backend process last started
+(the tracking is in-memory, not persisted) — treat it the same as "not animated yet", not as an error.
+
+### Example
+
+```bash
+curl http://localhost:8080/tasks/runs/political/2026-08-20_143022/assets/1/1/animate
 ```
 
 ---
@@ -333,8 +370,7 @@ curl "http://localhost:8080/tasks/runs?domain=political"
 |---|---|
 | `400` | Invalid domain or step ID |
 | `404` | Workspace or run_id not found |
-| `409` | A run is already active for this workspace, or `/continue` was called while `ENABLE_FULL_PIPELINE=false` |
-| `422` | Per-asset animation request failed (see `/assets/{scene_id}/{asset_id}/animate`) |
+| `409` | A run is already active for this workspace, `/continue` was called while `ENABLE_FULL_PIPELINE=false`, or an asset is already being animated |
 
 ```json
 { "detail": "No workspace found for run_id '2026-08-20_143022' in domain 'political'" }
