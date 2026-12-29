@@ -24,9 +24,10 @@ from pydantic import BaseModel
 
 import auth
 import cost_estimate
+import profiles
 import subtitles
 from auth import CurrentUser
-from platform_config import DEFAULT_PLATFORM, PLATFORM_CONFIG, format_duration_range, metadata_instructions
+from platform_config import DEFAULT_PLATFORM, PLATFORM_CONFIG, SHORT_FORM_PLATFORMS, format_duration_range, metadata_instructions
 from platform_config import platform_config as _platform_config
 
 
@@ -91,9 +92,19 @@ DOMAIN_VOICE_MAP = {
     "sports":            "ErXwobaYiN019PkySvjV",
     "technology":        "pqHfZKP75CvOlQylNhV4",
     "general":           "pqHfZKP75CvOlQylNhV4",
+    # Hidden domain powering the Generate flow's "Campaign" tab — never
+    # offered in the plain domain picker (that list is a separate, frontend-
+    # only array; see frontend/src/components/GenerateFlow.tsx), only ever
+    # set explicitly by that tab. Reuses the full step/prompt machinery of
+    # every other domain, just with prompts/business_campaign/* written to
+    # promote the attached Business Profile for a free-text occasion instead
+    # of researching a documentary topic. See docs/business-profiles.md.
+    "business_campaign": "pqHfZKP75CvOlQylNhV4",
 }
 
 SUPPORTED_DOMAINS = list(DOMAIN_VOICE_MAP.keys())
+
+CAMPAIGN_DOMAIN = "business_campaign"
 
 
 # ─────────────────────────────────────────────────────────────
@@ -410,6 +421,18 @@ def _run_gemini_step(step: dict, ws: Path, state: dict) -> None:
         video_config = _normalize_video_config(state.get("video_config"))
         prompt = prompt.replace("{{platform_metadata_instructions}}", metadata_instructions(video_config["platform"]))
 
+    if domain == CAMPAIGN_DOMAIN:
+        # Available to every business_campaign prompt, regardless of step —
+        # unlike the per-step injections above, these are the same business +
+        # occasion context the whole run is about. business_profile was
+        # snapshotted into state at run-start time (see start_run) so later
+        # edits to the profile don't change prompts for an already-running
+        # run; missing/blank fields just substitute an empty string.
+        business_profile = state.get("business_profile") or {}
+        for key in ("name", "address", "website", "google_maps_url", "description", "industry"):
+            prompt = prompt.replace("{{business_" + key + "}}", business_profile.get(key) or "")
+        prompt = prompt.replace("{{campaign_purpose}}", state.get("campaign_purpose") or "")
+
     text = _gemini_generate(prompt)
 
     if step["id"] == "16":
@@ -521,6 +544,70 @@ def _run_fetch_assets(step: dict, ws: Path, state: dict) -> None:
             generate_placeholder_video(out_dir / "animated.mp4", duration_seconds=5.0)
 
 
+def _profile_media_candidates(ws: Path, state: dict) -> list:
+    """Captioned images from the run's attached Business Profile (if any),
+    looked up live from the repo rather than any run-start snapshot — a
+    business may upload new photos mid-run and those should still be
+    eligible for matching. [] if no profile is attached or it has no
+    captioned images yet."""
+    profile_id = state.get("profile_id")
+    if not profile_id:
+        return []
+    # ws = WORKSPACE_ROOT/<user_id>/<domain>/<run_id> — walk back up to the
+    # owning user, same pattern _animate_single_asset uses for video_config.
+    owner_user_id = ws.parents[1].name
+    try:
+        items = profiles.list_media(owner_user_id, profile_id)
+    except Exception:
+        return []
+    return [i for i in items if i.get("kind") == "image" and i.get("caption")]
+
+
+def _match_business_photo(image_prompt: str, candidates: list) -> Optional[dict]:
+    """Ask Gemini whether any of the business's own captioned photos is a
+    good fit for this scene's AI image brief, returning that candidate dict
+    or None. Trusts the model's judgment via an explicit NONE option rather
+    than a separate numeric confidence threshold; any failure (missing API
+    key, network error, unparseable reply) falls back to None so the caller
+    just proceeds to normal AI image generation."""
+    if not candidates:
+        return None
+    listing = "\n".join(f"{c['id']}: {c['caption']}" for c in candidates)
+    prompt = (
+        "You are picking a real photo to represent a planned video scene.\n\n"
+        f"The scene needs an image depicting:\n{image_prompt}\n\n"
+        f"Available real photos (id: caption):\n{listing}\n\n"
+        "Reply with ONLY the id of the single best-matching photo, if one is a good, "
+        "specific match for the scene. If none of them are a reasonable match, reply "
+        "with exactly: NONE\n"
+        "Reply with nothing else — no punctuation, no explanation, no markdown."
+    )
+    try:
+        reply = _gemini_generate(prompt).strip().strip('"').strip("'")
+    except Exception:
+        return None
+    for c in candidates:
+        if c["id"] == reply:
+            return c
+    return None
+
+
+def _apply_business_media_match(asset_dir: Path, media_item: dict) -> None:
+    """Substitute a matched business photo for this asset's AI-generated
+    image — the same end state `upload_asset_image` produces for a manual
+    upload, so every downstream step (animate, assembly) treats it
+    identically. Records provenance on asset_meta.json so it's visible which
+    assets came from the business's own media vs. AI generation."""
+    out_img = asset_dir / "image.png"
+    out_img.write_bytes(Path(media_item["path"]).read_bytes())
+
+    meta_path = asset_dir / "asset_meta.json"
+    meta = json.loads(meta_path.read_text()) if meta_path.exists() else {}
+    meta["image_source"] = "business_media"
+    meta["source_media_id"] = media_item["id"]
+    meta_path.write_text(json.dumps(meta, indent=2))
+
+
 def _run_imagen_generation(step: dict, ws: Path, state: dict, clean: bool = False) -> None:
     if MOCK_AI():
         from mocks.generators import generate_placeholder_image
@@ -546,6 +633,26 @@ def _run_imagen_generation(step: dict, ws: Path, state: dict, clean: bool = Fals
     generated_txts = sorted(assets_dir.rglob("generated.txt"))
     if not generated_txts:
         return
+
+    # Try the attached Business Profile's own photos before falling back to
+    # AI generation — harmless when no profile is attached (candidates=[])
+    # or nothing matches (generated_txts is just unchanged in that case).
+    candidates = _profile_media_candidates(ws, state)
+    if candidates:
+        still_needed = []
+        for txt_file in generated_txts:
+            out_img = txt_file.parent / "image.png"
+            blocked_marker = txt_file.parent / "blocked.txt"
+            if out_img.exists() or blocked_marker.exists():
+                continue
+            match = _match_business_photo(txt_file.read_text().strip(), candidates)
+            if match:
+                _apply_business_media_match(txt_file.parent, match)
+            else:
+                still_needed.append(txt_file)
+        generated_txts = still_needed
+        if not generated_txts:
+            return
 
     platform_cfg = _platform_config(_normalize_video_config(state.get("video_config"))["platform"])
     aspect_ratio = platform_cfg["aspect_ratio"]
@@ -1175,6 +1282,12 @@ class StartRunRequest(BaseModel):
     fresh: bool = False
     preview_only: bool = False  # fresh-start preview: run step 1 only, then wait for approval
     video_config: Optional[VideoConfig] = None
+    # Required together when domain == CAMPAIGN_DOMAIN (the Generate flow's
+    # Campaign tab); optional otherwise — a Business Profile may still be
+    # attached to a classic domain-based run (see _profile_media_candidates),
+    # just without a campaign purpose driving the content itself.
+    profile_id: Optional[str] = None
+    purpose: Optional[str] = None
 
 
 class RunStepRequest(BaseModel):
@@ -1224,6 +1337,38 @@ def start_run(body: StartRunRequest, current_user: CurrentUser = Depends(auth.ge
     domain = body.domain
     user_id = current_user.user_id
 
+    # Resolve + validate the attached Business Profile (if any) up front,
+    # before touching the filesystem, so a bad request never leaves behind
+    # an empty run directory.
+    business_profile = None
+    if domain == CAMPAIGN_DOMAIN:
+        if not body.profile_id:
+            raise HTTPException(status_code=400, detail="profile_id is required for the Campaign flow")
+        if not (body.purpose or "").strip():
+            raise HTTPException(status_code=400, detail="purpose is required for the Campaign flow")
+        platform = body.video_config.platform if body.video_config else DEFAULT_PLATFORM
+        if platform not in SHORT_FORM_PLATFORMS:
+            raise HTTPException(
+                status_code=400,
+                detail=f"The Campaign flow only supports short-form platforms: {sorted(SHORT_FORM_PLATFORMS)}",
+            )
+    if body.profile_id:
+        try:
+            business_profile = profiles.get_profile(user_id, body.profile_id)
+        except RuntimeError as e:
+            raise HTTPException(status_code=404, detail=str(e))
+
+    def _business_fields(state: dict) -> None:
+        """Snapshot the resolved profile + purpose into a freshly-created
+        run's state — never applied when resuming an existing run via
+        latest_workspace, so later profile edits don't retroactively change
+        prompts for a run already in flight."""
+        if business_profile:
+            state["profile_id"] = business_profile["id"]
+            state["business_profile"] = business_profile
+        if body.purpose:
+            state["campaign_purpose"] = body.purpose
+
     if body.fresh:
         run_id, ws = new_workspace(user_id, domain)
         state = {
@@ -1233,6 +1378,7 @@ def start_run(body: StartRunRequest, current_user: CurrentUser = Depends(auth.ge
             "voice_id": DOMAIN_VOICE_MAP[domain],
             "video_config": body.video_config.model_dump() if body.video_config else None,
         }
+        _business_fields(state)
         save_state(ws, state)
     else:
         try:
@@ -1246,6 +1392,7 @@ def start_run(body: StartRunRequest, current_user: CurrentUser = Depends(auth.ge
                 "domain": domain,
                 "voice_id": DOMAIN_VOICE_MAP[domain],
             }
+            _business_fields(state)
             save_state(ws, state)
 
     is_preview = body.fresh and body.preview_only
@@ -2453,6 +2600,7 @@ def health():
 app.include_router(router)
 app.include_router(_settings.router, prefix="/tasks")
 app.include_router(auth.router, prefix="/tasks")
+app.include_router(profiles.router, prefix="/tasks")
 
 if __name__ == "__main__":
     import uvicorn

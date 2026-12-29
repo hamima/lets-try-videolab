@@ -1,10 +1,10 @@
 import { useEffect, useRef, useState } from 'react'
-import { useNavigate } from 'react-router-dom'
+import { useNavigate, Link } from 'react-router-dom'
 import { Loader2, RefreshCw, X } from 'lucide-react'
-import { deleteRun, estimateCost, getRunStatus, getStepContent, runStep, startRun } from '@/api/tasks'
-import type { CostEstimate } from '@/api/tasks'
+import { deleteRun, estimateCost, getRunStatus, getStepContent, listBusinessProfiles, runStep, startRun } from '@/api/tasks'
+import type { BusinessProfile, CostEstimate } from '@/api/tasks'
 import { DOMAIN_DESCRIPTIONS } from '@/lib/domainDescriptions'
-import { PLATFORMS, DEFAULT_PLATFORM, platformSpec, formatDurationRange } from '@/lib/platformConfig'
+import { PLATFORMS, DEFAULT_PLATFORM, DEFAULT_SHORT_FORM_PLATFORM, SHORT_FORM_PLATFORMS, platformSpec, formatDurationRange } from '@/lib/platformConfig'
 import type { Platform } from '@/lib/platformConfig'
 import { Button } from '@/components/ui/button'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
@@ -13,6 +13,7 @@ import { Label } from '@/components/ui/label'
 import { ScrollArea } from '@/components/ui/scroll-area'
 import { Slider } from '@/components/ui/slider'
 import { Skeleton } from '@/components/ui/skeleton'
+import { Textarea } from '@/components/ui/textarea'
 import MarkdownViewer from '@/components/viewers/MarkdownViewer'
 
 // ─── Constants ────────────────────────────────────────────────────────────────
@@ -27,6 +28,12 @@ const SUPPORTED_DOMAINS = [
   { value: 'technology',        label: 'Technology' },
   { value: 'general',           label: 'General' },
 ]
+
+// Hidden backend domain the Campaign tab targets — never offered in the
+// Topic tab's plain Domain select above (see docs/business-profiles.md).
+const CAMPAIGN_DOMAIN = 'business_campaign'
+
+type GenerateMode = 'topic' | 'campaign'
 
 // ─── Stage types ──────────────────────────────────────────────────────────────
 
@@ -75,6 +82,7 @@ export default function GenerateFlow({ onClose }: GenerateFlowProps) {
   const navigate = useNavigate()
 
   // Form state
+  const [mode, setMode] = useState<GenerateMode>('topic')
   const [domain, setDomain] = useState('political')
   const [platform, setPlatform] = useState<Platform>(DEFAULT_PLATFORM)
   const [durationRange, setDurationRange] = useState<[number, number]>(() => {
@@ -82,6 +90,18 @@ export default function GenerateFlow({ onClose }: GenerateFlowProps) {
     return [spec.defaultDurationMinSeconds, spec.defaultDurationMaxSeconds]
   })
   const [videoSplitPercent, setVideoSplitPercent] = useState(() => platformSpec(DEFAULT_PLATFORM).defaultVideoSplitPercent)
+
+  // Campaign tab state — a Business Profile is mandatory here (unlike the
+  // Topic tab, where no business context applies at all).
+  const [profiles, setProfiles] = useState<BusinessProfile[] | null>(null)
+  const [profileId, setProfileId] = useState<string>('')
+  const [purpose, setPurpose] = useState('')
+
+  useEffect(() => {
+    listBusinessProfiles().then(setProfiles).catch(() => setProfiles([]))
+  }, [])
+
+  const availablePlatforms = mode === 'campaign' ? PLATFORMS.filter((p) => p.form === 'short') : PLATFORMS
 
   // Switching platform resets duration/split to that platform's defaults
   // rather than attempting to convert/clamp the prior value (e.g. a
@@ -92,6 +112,17 @@ export default function GenerateFlow({ onClose }: GenerateFlowProps) {
     const spec = platformSpec(next)
     setDurationRange([spec.defaultDurationMinSeconds, spec.defaultDurationMaxSeconds])
     setVideoSplitPercent(spec.defaultVideoSplitPercent)
+  }
+
+  // Campaign videos are short-form only — if the user had a long-form
+  // platform (YouTube) selected on the Topic tab and switches to Campaign,
+  // fall back to a short-form default rather than leaving an invalid
+  // platform selected.
+  function handleModeChange(next: GenerateMode) {
+    setMode(next)
+    if (next === 'campaign' && !SHORT_FORM_PLATFORMS.includes(platform)) {
+      handlePlatformChange(DEFAULT_SHORT_FORM_PLATFORM)
+    }
   }
 
   // Flow state
@@ -155,7 +186,10 @@ export default function GenerateFlow({ onClose }: GenerateFlowProps) {
 
   // ─── Actions ───────────────────────────────────────────────────────────────
 
+  const campaignReady = mode !== 'campaign' || (profileId !== '' && purpose.trim() !== '')
+
   async function handleStart() {
+    if (!campaignReady) return
     setError(null)
     const videoConfig = {
       platform,
@@ -167,7 +201,10 @@ export default function GenerateFlow({ onClose }: GenerateFlowProps) {
     // wait for approval. Resuming an existing run happens from the pipeline page.
     setStage('waiting')
     try {
-      const res = await startRun(domain, true, true, videoConfig)
+      const res =
+        mode === 'campaign'
+          ? await startRun(CAMPAIGN_DOMAIN, true, true, videoConfig, profileId, purpose.trim())
+          : await startRun(domain, true, true, videoConfig)
       const run = { domain: res.domain, run_id: res.run_id }
       setPendingRun(run)
       await waitForStep1(run)
@@ -265,7 +302,11 @@ export default function GenerateFlow({ onClose }: GenerateFlowProps) {
       <Card className="w-full max-w-sm">
         <CardHeader>
           <CardTitle>Generating Research</CardTitle>
-          <CardDescription>Researching the topic for <strong>{domain.replace('_', ' ')}</strong>…</CardDescription>
+          <CardDescription>
+            {mode === 'campaign'
+              ? <>Writing the campaign for <strong>{profiles?.find((p) => p.id === profileId)?.name ?? 'your business'}</strong>…</>
+              : <>Researching the topic for <strong>{domain.replace('_', ' ')}</strong>…</>}
+          </CardDescription>
         </CardHeader>
         <CardContent>
           <Spinner label="This usually takes 20–40 seconds." />
@@ -289,9 +330,37 @@ export default function GenerateFlow({ onClose }: GenerateFlowProps) {
       </CardHeader>
       <CardContent className="space-y-5">
         <div className="space-y-1.5">
+          <Label>What is this video for?</Label>
+          <div className="flex gap-1.5">
+            <button
+              type="button"
+              onClick={() => handleModeChange('topic')}
+              className={`flex-1 px-3 py-1.5 rounded-md border text-xs font-medium transition-colors ${
+                mode === 'topic'
+                  ? 'bg-primary text-primary-foreground border-primary'
+                  : 'bg-background text-foreground border-input hover:bg-muted/50'
+              }`}
+            >
+              Topic
+            </button>
+            <button
+              type="button"
+              onClick={() => handleModeChange('campaign')}
+              className={`flex-1 px-3 py-1.5 rounded-md border text-xs font-medium transition-colors ${
+                mode === 'campaign'
+                  ? 'bg-primary text-primary-foreground border-primary'
+                  : 'bg-background text-foreground border-input hover:bg-muted/50'
+              }`}
+            >
+              Campaign
+            </button>
+          </div>
+        </div>
+
+        <div className="space-y-1.5">
           <Label>Platform</Label>
           <div className="flex flex-wrap gap-1.5">
-            {PLATFORMS.map((p) => (
+            {availablePlatforms.map((p) => (
               <button
                 key={p.value}
                 type="button"
@@ -308,28 +377,68 @@ export default function GenerateFlow({ onClose }: GenerateFlowProps) {
           </div>
           <p className="text-xs text-muted-foreground">
             {platformSpec(platform).width}×{platformSpec(platform).height} · {platformSpec(platform).resolution}
+            {mode === 'campaign' && ' · Campaign videos are short-form only'}
           </p>
         </div>
 
-        <div className="space-y-1.5">
-          <Label>Domain</Label>
-          <Select value={domain} onValueChange={setDomain}>
-            <SelectTrigger>
-              <SelectValue />
-            </SelectTrigger>
-            <SelectContent>
-              {SUPPORTED_DOMAINS.map((d) => (
-                <SelectItem key={d.value} value={d.value}>{d.label}</SelectItem>
-              ))}
-            </SelectContent>
-          </Select>
-          {DOMAIN_DESCRIPTIONS[domain] && (
-            <div className="rounded-lg bg-muted/50 border px-3 py-2.5 space-y-1.5">
-              <p className="text-xs text-foreground leading-relaxed">{DOMAIN_DESCRIPTIONS[domain].role}</p>
-              <p className="text-xs text-muted-foreground leading-relaxed">{DOMAIN_DESCRIPTIONS[domain].task}</p>
+        {mode === 'topic' ? (
+          <div className="space-y-1.5">
+            <Label>Domain</Label>
+            <Select value={domain} onValueChange={setDomain}>
+              <SelectTrigger>
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent>
+                {SUPPORTED_DOMAINS.map((d) => (
+                  <SelectItem key={d.value} value={d.value}>{d.label}</SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+            {DOMAIN_DESCRIPTIONS[domain] && (
+              <div className="rounded-lg bg-muted/50 border px-3 py-2.5 space-y-1.5">
+                <p className="text-xs text-foreground leading-relaxed">{DOMAIN_DESCRIPTIONS[domain].role}</p>
+                <p className="text-xs text-muted-foreground leading-relaxed">{DOMAIN_DESCRIPTIONS[domain].task}</p>
+              </div>
+            )}
+          </div>
+        ) : (
+          <>
+            <div className="space-y-1.5">
+              <Label>Business</Label>
+              {profiles === null ? (
+                <Skeleton className="h-9 w-full" />
+              ) : profiles.length === 0 ? (
+                <div className="rounded-lg bg-muted/50 border px-3 py-2.5 space-y-1.5">
+                  <p className="text-xs text-foreground leading-relaxed">You don't have a Business Profile yet.</p>
+                  <Link to="/profiles/new" className="text-xs font-medium text-primary hover:underline">
+                    Create your first business profile →
+                  </Link>
+                </div>
+              ) : (
+                <Select value={profileId} onValueChange={setProfileId}>
+                  <SelectTrigger>
+                    <SelectValue placeholder="Select a business" />
+                  </SelectTrigger>
+                  <SelectContent>
+                    {profiles.map((p) => (
+                      <SelectItem key={p.id} value={p.id}>{p.name}</SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+              )}
             </div>
-          )}
-        </div>
+
+            <div className="space-y-1.5">
+              <Label>What's the occasion?</Label>
+              <Textarea
+                value={purpose}
+                onChange={(e) => setPurpose(e.target.value)}
+                placeholder="e.g. Black Friday 40% off sale, Halloween event, grand opening, owner's birthday…"
+                rows={3}
+              />
+            </div>
+          </>
+        )}
 
         <div className="space-y-1.5">
           <div className="flex items-center justify-between">
@@ -373,7 +482,7 @@ export default function GenerateFlow({ onClose }: GenerateFlowProps) {
 
         {error && <p className="text-sm text-destructive">{error}</p>}
 
-        <Button className="w-full" onClick={handleStart}>
+        <Button className="w-full" onClick={handleStart} disabled={!campaignReady}>
           Generate Preview
         </Button>
       </CardContent>

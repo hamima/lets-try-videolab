@@ -128,12 +128,12 @@ Total video duration and video/image composition are **user-configurable inputs*
 | Image gen | Imagen 4 (`imagen-4.0-generate-001`) for `ai_video` / `ai_image` assets (step 7) |
 | Asset types | `ai_video`, `ai_image` — defined in step 5 prompt. `ai_video` is animated by an AI video model from a free-form motion prompt; `ai_image` is animated in Python via Ken Burns zoom/pan (`backend/ken_burns.py`) |
 | Step 6 | Writes `generated.txt` plus `asset_meta.json` for every asset — no network calls |
-| Step 7 | Imagen pass only: `generated.txt` → `image.png` |
+| Step 7 | Imagen pass: `generated.txt` → `image.png`. Web app only: if a Business Profile is attached to the run, each asset is first matched against that business's own captioned photos (`docs/business-profiles.md`) before falling back to Imagen/OpenRouter. |
 | Step 8 | `ai_video`-only — generates `animated.txt` (motion prompt) for each `ai_video` asset; `ai_image` assets skip step 8 entirely since their motion is already fully specified by `asset_meta.json`'s `ken_burns`/`intensity` fields |
 | Step 9 | Branches per asset by `asset_meta.json`'s `asset_type`: `ai_video` → OpenRouter/RunPod AI animation; `ai_image` → `backend/ken_burns.py`'s `render_ken_burns()`, a pure-Python MoviePy zoom/pan render |
 | TTS & Music | ElevenLabs model v3 |
 | Voice | Domain chosen upfront → maps to `DOMAIN_VOICE_MAP` |
-| Domains | Interactive menu at startup: `political`, `general_knowledge`, `science`, `business`, `history`, `sports`, `technology`, `general` |
+| Domains | Interactive menu at startup: `political`, `general_knowledge`, `science`, `business`, `history`, `sports`, `technology`, `general`. The web app (`backend/tasks.py`) additionally has a hidden `business_campaign` domain, never shown in any menu/picker, used only by the Generate flow's Campaign tab (`docs/business-profiles.md`). |
 | Prompts | Domain-specific files under `prompts/{domain}/` |
 | Workspace | Scoped per domain — `workspace/{domain}/YYYY-MM-DD_HHMMSS/`; each run gets its own folder, previous workspaces are never overwritten |
 | Resumability | `pipeline_state.json` tracks completed steps and domain; default full run resumes latest workspace |

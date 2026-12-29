@@ -7,17 +7,20 @@ import axios from 'axios'
 const API_ORIGIN = import.meta.env.VITE_API_URL ?? ''
 const http = axios.create({ baseURL: `${API_ORIGIN}/tasks`, withCredentials: true })
 
-// The backend serializes asset/video/audio links as paths relative to its own
-// origin (e.g. "/tasks/files/political/2026.../image.png") — fine when the
-// frontend and backend share an origin, but when VITE_API_URL points them at
-// different hosts, the browser resolves a bare "/tasks/files/..." against the
+// The backend serializes asset/video/audio/business-media links as paths
+// relative to its own origin (e.g. "/tasks/files/political/2026.../image.png",
+// "/tasks/profiles/<id>/media/<item>/file") — fine when the frontend and
+// backend share an origin, but when VITE_API_URL points them at different
+// hosts, the browser resolves a bare "/tasks/..." path against the
 // *frontend's* origin instead, 404ing. Rewrite any such path to an absolute
 // URL as responses come in, so every caller gets a loadable src regardless of
 // deployment topology.
+const FILE_URL_PREFIXES = ['/tasks/files/', '/tasks/profiles/']
+
 function absolutizeFileUrls<T>(data: T): T {
   if (!API_ORIGIN) return data
   if (typeof data === 'string') {
-    return (data.startsWith('/tasks/files/') ? API_ORIGIN + data : data) as T
+    return (FILE_URL_PREFIXES.some((p) => data.startsWith(p)) ? API_ORIGIN + data : data) as T
   }
   if (Array.isArray(data)) {
     return data.map(absolutizeFileUrls) as T
@@ -207,12 +210,19 @@ export async function startRun(
   fresh: boolean,
   previewOnly = false,
   videoConfig?: VideoConfig,
+  // Only used by the Generate flow's Campaign tab (domain is fixed to the
+  // hidden "business_campaign" domain there) — both required together, see
+  // docs/business-profiles.md.
+  profileId?: string,
+  purpose?: string,
 ): Promise<{ run_id: string; domain: string }> {
   const { data } = await http.post('/runs', {
     domain,
     fresh,
     preview_only: previewOnly,
     video_config: videoConfig,
+    profile_id: profileId,
+    purpose,
   })
   return data
 }
@@ -367,4 +377,81 @@ export async function getSettings(): Promise<Settings> {
 
 export async function updateSettings(settings: Record<string, string | boolean>): Promise<void> {
   await http.put('/settings', { settings })
+}
+
+// ─── Business Profiles ──────────────────────────────────────────────────────
+
+export interface BusinessProfile {
+  id: string
+  name: string
+  address: string
+  website: string
+  google_maps_url: string
+  description: string
+  industry: string
+  created_at: string
+  updated_at: string
+}
+
+export interface BusinessProfileFields {
+  name?: string
+  address?: string
+  website?: string
+  google_maps_url?: string
+  description?: string
+  industry?: string
+}
+
+export interface BusinessMediaItem {
+  id: string
+  filename: string
+  kind: 'image' | 'video'
+  caption: string | null
+  created_at: string
+  url: string
+}
+
+export async function listBusinessProfiles(): Promise<BusinessProfile[]> {
+  const { data } = await http.get<BusinessProfile[]>('/profiles')
+  return data
+}
+
+export async function getBusinessProfile(profileId: string): Promise<BusinessProfile> {
+  const { data } = await http.get<BusinessProfile>(`/profiles/${profileId}`)
+  return data
+}
+
+export async function createBusinessProfile(fields: BusinessProfileFields): Promise<BusinessProfile> {
+  const { data } = await http.post<BusinessProfile>('/profiles', fields)
+  return data
+}
+
+export async function updateBusinessProfile(
+  profileId: string,
+  fields: BusinessProfileFields,
+): Promise<BusinessProfile> {
+  const { data } = await http.put<BusinessProfile>(`/profiles/${profileId}`, fields)
+  return data
+}
+
+export async function deleteBusinessProfile(profileId: string): Promise<void> {
+  await http.delete(`/profiles/${profileId}`)
+}
+
+export async function listBusinessMedia(profileId: string): Promise<BusinessMediaItem[]> {
+  const { data } = await http.get<BusinessMediaItem[]>(`/profiles/${profileId}/media`)
+  return data
+}
+
+export async function uploadBusinessMedia(profileId: string, file: File): Promise<BusinessMediaItem> {
+  const form = new FormData()
+  form.append('file', file)
+  const { data } = await http.post<BusinessMediaItem>(`/profiles/${profileId}/media`, form, {
+    headers: { 'Content-Type': 'multipart/form-data' },
+  })
+  return data
+}
+
+export async function deleteBusinessMedia(profileId: string, itemId: string): Promise<void> {
+  await http.delete(`/profiles/${profileId}/media/${itemId}`)
 }

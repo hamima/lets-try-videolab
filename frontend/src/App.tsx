@@ -8,6 +8,8 @@ import RunDetailPage from '@/pages/RunDetailPage'
 import RunWizardPage from '@/pages/RunWizardPage'
 import SettingsPage from '@/pages/SettingsPage'
 import SignInPage from '@/pages/SignInPage'
+import ProfilesListPage from '@/pages/ProfilesListPage'
+import ProfileDetailPage from '@/pages/ProfileDetailPage'
 import { AuthProvider, useAuth } from '@/lib/auth'
 
 function RequireAuth({ children }: { children: ReactNode }) {
@@ -39,6 +41,8 @@ export default function App() {
             <Route path="/tasks" element={<TasksListPage />} />
             <Route path="/tasks/:domain/:runId" element={<RunDetailPage />} />
             <Route path="/tasks/:domain/:runId/wizard/:stepId" element={<RunWizardPage />} />
+            <Route path="/profiles" element={<ProfilesListPage />} />
+            <Route path="/profiles/:profileId" element={<ProfileDetailPage />} />
             <Route path="/settings" element={<RequireAdmin><SettingsPage /></RequireAdmin>} />
           </Route>
           <Route path="*" element={<Navigate to="/" replace />} />

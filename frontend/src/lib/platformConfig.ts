@@ -10,6 +10,7 @@ export type Platform = 'instagram_reels' | 'tiktok' | 'youtube_shorts' | 'youtub
 export interface PlatformSpec {
   value: Platform
   label: string
+  form: 'short' | 'long'
   aspectRatio: string
   width: number
   height: number
@@ -23,6 +24,7 @@ export interface PlatformSpec {
 }
 
 const SHORT_FORM_BASE = {
+  form: 'short' as const,
   aspectRatio: '9:16',
   width: 1080,
   height: 1920,
@@ -36,6 +38,7 @@ const SHORT_FORM_BASE = {
 }
 
 const LONG_FORM_BASE = {
+  form: 'long' as const,
   aspectRatio: '16:9',
   width: 1920,
   height: 1080,
@@ -56,6 +59,13 @@ export const PLATFORMS: PlatformSpec[] = [
 ]
 
 export const DEFAULT_PLATFORM: Platform = 'youtube'
+
+// Platforms the Generate flow's Campaign tab may use — short-form only (see
+// docs/business-profiles-plan.md). Mirrors backend/platform_config.py's
+// SHORT_FORM_PLATFORMS, derived the same way so a future short-form
+// platform addition is automatically included on both sides.
+export const SHORT_FORM_PLATFORMS: Platform[] = PLATFORMS.filter((p) => p.form === 'short').map((p) => p.value)
+export const DEFAULT_SHORT_FORM_PLATFORM: Platform = SHORT_FORM_PLATFORMS[0]
 
 export function platformSpec(platform: Platform): PlatformSpec {
   return PLATFORMS.find(p => p.value === platform) ?? PLATFORMS.find(p => p.value === DEFAULT_PLATFORM)!

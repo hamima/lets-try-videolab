@@ -13,6 +13,11 @@ All task endpoints are mounted at `/tasks`.
 
 `political` · `general_knowledge` · `science` · `business` · `history` · `sports` · `technology` · `general`
 
+There's also a hidden `business_campaign` domain, used internally by the Generate flow's Campaign
+tab (see `docs/business-profiles.md`) — never offered by the plain domain picker and not listed
+above, but a valid `domain` value for every endpoint below when started via `POST /tasks/runs`'s
+`profile_id`/`purpose` fields.
+
 ## Step IDs
 
 | ID | Name | Type |
@@ -62,9 +67,14 @@ When `ENABLE_FULL_PIPELINE=true`, non-preview requests behave as before: the ful
 
 | Field | Type | Required | Description |
 |---|---|---|---|
-| `domain` | string | yes | One of the supported domains |
+| `domain` | string | yes | One of the supported domains, or the hidden `business_campaign` domain |
 | `fresh` | boolean | no (default `false`) | `true` = create new workspace; `false` = resume latest |
 | `preview_only` | boolean | no (default `false`) | `true` (with `fresh: true`) = run step 1 only and wait for approval, ignoring `ENABLE_FULL_PIPELINE` |
+| `profile_id` | string | required when `domain` is `business_campaign`; optional otherwise | Attaches a Business Profile (see `docs/business-profiles.md`) to the run. Must belong to the current user. Outside the Campaign flow, attaching one is purely optional (e.g. to enable automatic photo matching on a classic domain run) and doesn't require `purpose`. |
+| `purpose` | string | required when `domain` is `business_campaign` | Free-text description of the video's occasion (e.g. "Black Friday 40% off sale"). Ignored for other domains. |
+
+When `domain` is `business_campaign`, `video_config.platform` is also restricted to short-form
+platforms (`instagram_reels`, `tiktok`, `youtube_shorts`) — `youtube` returns a `400`.
 
 ### Response `200` — `ENABLE_FULL_PIPELINE=false`, non-preview request
 
@@ -364,12 +374,84 @@ curl "http://localhost:8080/tasks/runs?domain=political"
 
 ---
 
+## Business Profiles
+
+See `docs/business-profiles.md` for the full design. All endpoints below are scoped to the
+current user — there is no `owner` override (unlike run endpoints), profiles and their media are
+strictly private in v1.
+
+### `GET /tasks/profiles`
+
+List the current user's Business Profiles.
+
+```bash
+curl http://localhost:8080/tasks/profiles
+```
+
+### `POST /tasks/profiles`
+
+Create a profile. Body: `{name, address?, website?, google_maps_url?, description?, industry?}`
+— only `name` is required (`400` if blank). Returns the created profile.
+
+### `GET /tasks/profiles/{profile_id}`
+
+Full profile detail. `404` if it doesn't exist or belongs to another user.
+
+### `PUT /tasks/profiles/{profile_id}`
+
+Partial update — same field set as create, any subset. `400` if the update would leave `name`
+blank.
+
+### `DELETE /tasks/profiles/{profile_id}`
+
+Deletes the profile and its entire media repository. Cannot be undone.
+
+### `GET /tasks/profiles/{profile_id}/media`
+
+List the profile's media items:
+
+```json
+[
+  {
+    "id": "a1b2c3d4e5f6",
+    "filename": "storefront.jpg",
+    "kind": "image",
+    "caption": "A bakery storefront with a red awning, viewed from the sidewalk.",
+    "created_at": "2026-12-29T10:00:00+00:00",
+    "url": "/tasks/profiles/<profile_id>/media/<item_id>/file"
+  }
+]
+```
+
+`caption` is `null` for videos, and for images where Gemini captioning failed — the upload still
+succeeds either way (see `docs/business-profiles.md`).
+
+### `POST /tasks/profiles/{profile_id}/media`
+
+Multipart upload (`file` field). Images are auto-captioned via Gemini vision before the response
+returns; videos are stored as-is. `400` for an unsupported content type.
+
+```bash
+curl -X POST http://localhost:8080/tasks/profiles/<profile_id>/media \
+  -F "file=@storefront.jpg"
+```
+
+### `DELETE /tasks/profiles/{profile_id}/media/{item_id}`
+
+Removes a single media item.
+
+### `GET /tasks/profiles/{profile_id}/media/{item_id}/file`
+
+Serves the raw file. Always sent with `Cache-Control: private, no-store`.
+
+---
+
 ## Error responses
 
 | Status | When |
 |---|---|
-| `400` | Invalid domain or step ID |
-| `404` | Workspace or run_id not found |
+| `400` | Invalid domain or step ID, or (for `POST /tasks/runs` with `domain: "business_campaign"`) a missing `profile_id`/`purpose` or a non-short-form `platform` |
+| `404` | Workspace or run_id not found, or (for `POST /tasks/runs`) `profile_id` doesn't belong to the current user |
 | `409` | A run is already active for this workspace, `/continue` was called while `ENABLE_FULL_PIPELINE=false`, or an asset is already being animated |
 
 ```json

@@ -103,6 +103,17 @@ export default function Layout() {
                 >
                   Pipeline
                 </NavLink>
+                <NavLink
+                  to="/profiles"
+                  className={({ isActive }) =>
+                    cn('px-2 sm:px-3 py-1.5 rounded-md text-xs sm:text-sm font-medium transition-colors',
+                      isActive
+                        ? 'bg-primary text-primary-foreground'
+                        : 'text-muted-foreground hover:text-foreground hover:bg-accent')
+                  }
+                >
+                  Business Profiles
+                </NavLink>
                 {user?.is_admin && (
                   <NavLink
                     to="/settings"
