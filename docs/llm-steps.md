@@ -40,6 +40,28 @@ def resolve_prompt_file(step_id: str, domain: str, prompt_file: str = None) -> P
 
 \* The web app's pipeline (`backend/tasks.py`) inserts a web-app-only step 18 (Subtitles, not a Gemini step — see [Assembly](assembly.md)) between Final Assembly and Platform Metadata, shifting Platform Metadata to step 19 there. `automate.py`'s own CLI pipeline is unchanged and keeps Platform Metadata at step 18.
 
+### Business Profile / Campaign variables (`business_campaign` domain only)
+
+When `state["domain"] == "business_campaign"` (the Generate flow's Campaign tab — see
+`docs/business-profiles.md`), every prompt in `prompts/business_campaign/` additionally gets
+these variables injected, regardless of step — unlike the per-step variables in the table above,
+which only apply to the one step that needs them:
+
+| Variable | Source |
+|---|---|
+| `{{business_name}}` | `state["business_profile"]["name"]` |
+| `{{business_address}}` | `state["business_profile"]["address"]` |
+| `{{business_website}}` | `state["business_profile"]["website"]` |
+| `{{business_google_maps_url}}` | `state["business_profile"]["google_maps_url"]` |
+| `{{business_description}}` | `state["business_profile"]["description"]` |
+| `{{business_industry}}` | `state["business_profile"]["industry"]` |
+| `{{campaign_purpose}}` | `state["campaign_purpose"]` |
+
+`business_profile`/`campaign_purpose` are snapshotted into `pipeline_state.json` once, at
+run-start time (`POST /tasks/runs`) — these prompts never re-read the live profile, so editing it
+later doesn't change prompts for a run already in flight. Missing/blank fields substitute an
+empty string rather than leaving the placeholder un-replaced.
+
 ### Gemini API call with quota fallback
 
 ```python

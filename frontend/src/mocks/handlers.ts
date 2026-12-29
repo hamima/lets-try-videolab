@@ -123,6 +123,32 @@ for (const r of INITIAL_RUNS) runStore[`${r.domain}/${r.run_id}`] = r
 // shortly after.
 const animationStore: Record<string, number> = {}
 
+// ─── Business Profiles mock state ──────────────────────────────────────────
+
+interface MockBusinessProfile {
+  id: string
+  name: string
+  address: string
+  website: string
+  google_maps_url: string
+  description: string
+  industry: string
+  created_at: string
+  updated_at: string
+}
+
+interface MockBusinessMediaItem {
+  id: string
+  filename: string
+  kind: 'image' | 'video'
+  caption: string | null
+  created_at: string
+  url: string
+}
+
+const profileStore: Record<string, MockBusinessProfile> = {}
+const mediaStore: Record<string, MockBusinessMediaItem[]> = {}
+
 // ─────────────────────────────────────────────────────────────────────────────
 // Progression helper — time-based so list and detail always agree
 // ─────────────────────────────────────────────────────────────────────────────
@@ -1255,6 +1281,83 @@ export const tasksHandlers = [
     const key = `${params.domain}/${params.runId}`
     delete runStore[key]
     return HttpResponse.json({ message: 'Run deleted' })
+  }),
+
+  // ─── Tasks: Business Profiles ─────────────────────────────────────────────
+
+  http.get('/tasks/profiles', async () => {
+    await delay(150)
+    const sorted = [...Object.values(profileStore)].sort((a, b) => b.created_at.localeCompare(a.created_at))
+    return HttpResponse.json(sorted)
+  }),
+
+  http.post('/tasks/profiles', async ({ request }) => {
+    await delay(200)
+    const body = (await request.json()) as Record<string, string>
+    if (!body.name?.trim()) return HttpResponse.json({ detail: 'name is required' }, { status: 400 })
+    const id = `mock-${Object.keys(profileStore).length + 1}`
+    const now = new Date().toISOString()
+    const profile = {
+      id, name: body.name, address: body.address ?? '', website: body.website ?? '',
+      google_maps_url: body.google_maps_url ?? '', description: body.description ?? '',
+      industry: body.industry ?? '', created_at: now, updated_at: now,
+    }
+    profileStore[id] = profile
+    mediaStore[id] = []
+    return HttpResponse.json(profile)
+  }),
+
+  http.get('/tasks/profiles/:profileId', async ({ params }) => {
+    const profile = profileStore[params.profileId as string]
+    if (!profile) return HttpResponse.json({ detail: 'Not found' }, { status: 404 })
+    return HttpResponse.json(profile)
+  }),
+
+  http.put('/tasks/profiles/:profileId', async ({ params, request }) => {
+    const profile = profileStore[params.profileId as string]
+    if (!profile) return HttpResponse.json({ detail: 'Not found' }, { status: 404 })
+    const body = (await request.json()) as Record<string, string>
+    if ('name' in body && !body.name?.trim()) return HttpResponse.json({ detail: 'name is required' }, { status: 400 })
+    Object.assign(profile, body, { updated_at: new Date().toISOString() })
+    return HttpResponse.json(profile)
+  }),
+
+  http.delete('/tasks/profiles/:profileId', async ({ params }) => {
+    const id = params.profileId as string
+    delete profileStore[id]
+    delete mediaStore[id]
+    return HttpResponse.json({ message: 'Business profile deleted' })
+  }),
+
+  http.get('/tasks/profiles/:profileId/media', async ({ params }) => {
+    if (!profileStore[params.profileId as string]) return HttpResponse.json({ detail: 'Not found' }, { status: 404 })
+    return HttpResponse.json(mediaStore[params.profileId as string] ?? [])
+  }),
+
+  http.post('/tasks/profiles/:profileId/media', async ({ params, request }) => {
+    const profileId = params.profileId as string
+    if (!profileStore[profileId]) return HttpResponse.json({ detail: 'Not found' }, { status: 404 })
+    await delay(400)
+    const form = await request.formData()
+    const file = form.get('file') as File | null
+    if (!file) return HttpResponse.json({ detail: 'file is required' }, { status: 400 })
+    const kind: 'image' | 'video' = file.type.startsWith('video/') ? 'video' : 'image'
+    const id = `media-${(mediaStore[profileId]?.length ?? 0) + 1}`
+    const item = {
+      id, filename: file.name, kind, created_at: new Date().toISOString(),
+      caption: kind === 'image' ? 'A photo of the business (mock caption).' : null,
+      url: kind === 'image'
+        ? 'https://picsum.photos/seed/' + id + '/400/300'
+        : 'https://commondatastorage.googleapis.com/gtv-videos-bucket/sample/ForBiggerJoyrides.mp4',
+    }
+    mediaStore[profileId] = [...(mediaStore[profileId] ?? []), item]
+    return HttpResponse.json(item)
+  }),
+
+  http.delete('/tasks/profiles/:profileId/media/:itemId', async ({ params }) => {
+    const profileId = params.profileId as string
+    mediaStore[profileId] = (mediaStore[profileId] ?? []).filter((m) => m.id !== params.itemId)
+    return HttpResponse.json({ message: 'Media item deleted' })
   }),
 ]
 

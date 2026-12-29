@@ -171,6 +171,7 @@ _METADATA_INSTRUCTIONS_BY_VOICE = {
 DEFAULT_PLATFORM = "youtube"
 
 _SHORT_FORM_BASE = {
+    "form": "short",
     "aspect_ratio": "9:16",
     "width": 1080,
     "height": 1920,
@@ -189,6 +190,7 @@ _SHORT_FORM_BASE = {
 }
 
 _LONG_FORM_BASE = {
+    "form": "long",
     "aspect_ratio": "16:9",
     "width": 1920,
     "height": 1080,
@@ -212,6 +214,12 @@ PLATFORM_CONFIG = {
     "youtube_shorts":  {**_SHORT_FORM_BASE, "label": "YouTube Shorts",  "metadata_voice": "youtube_shorts"},
     "youtube":         {**_LONG_FORM_BASE,  "label": "YouTube",         "metadata_voice": "youtube"},
 }
+
+# Platforms the Campaign flow (business_campaign domain) may use — short-form
+# only, per product decision (see docs/business-profiles-plan.md). Derived
+# from the "form" marker above rather than hardcoded platform names, so a
+# future short-form platform addition is automatically included.
+SHORT_FORM_PLATFORMS = frozenset(p for p, cfg in PLATFORM_CONFIG.items() if cfg["form"] == "short")
 
 
 def platform_config(platform: Optional[str]) -> dict:
