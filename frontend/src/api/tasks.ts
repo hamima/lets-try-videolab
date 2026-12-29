@@ -292,16 +292,39 @@ export async function regenerateAssetImage(
   return data
 }
 
+// The render can take well over a minute (RunPod polling alone up to 10) —
+// long enough that awaiting it inline gets killed by Cloudflare's edge
+// timeout before the backend replies. The backend kicks it off in the
+// background and returns immediately; poll getAnimateStatus for the result.
+export type AnimateStatus =
+  | { status: 'idle' | 'running' }
+  | { status: 'done'; url: string }
+  | { status: 'failed'; error: string }
+
 export async function animateAsset(
   domain: string,
   runId: string,
   sceneId: string,
   assetId: string,
   owner?: string,
-): Promise<{ url: string }> {
-  const { data } = await http.post<{ url: string }>(
+): Promise<{ status: 'running' }> {
+  const { data } = await http.post<{ status: 'running' }>(
     `/runs/${domain}/${runId}/assets/${sceneId}/${assetId}/animate`,
     null,
+    { params: owner ? { owner } : {} },
+  )
+  return data
+}
+
+export async function getAnimateStatus(
+  domain: string,
+  runId: string,
+  sceneId: string,
+  assetId: string,
+  owner?: string,
+): Promise<AnimateStatus> {
+  const { data } = await http.get<AnimateStatus>(
+    `/runs/${domain}/${runId}/assets/${sceneId}/${assetId}/animate`,
     { params: owner ? { owner } : {} },
   )
   return data

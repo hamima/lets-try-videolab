@@ -118,6 +118,11 @@ const INITIAL_RUNS: RunState[] = [
 const runStore: Record<string, RunState> = {}
 for (const r of INITIAL_RUNS) runStore[`${r.domain}/${r.run_id}`] = r
 
+// Keyed by "domain/run_id/sceneId/assetId" — tracks when a mock (re-)animate
+// job was started, so the status poll below can simulate it finishing
+// shortly after.
+const animationStore: Record<string, number> = {}
+
 // ─────────────────────────────────────────────────────────────────────────────
 // Progression helper — time-based so list and detail always agree
 // ─────────────────────────────────────────────────────────────────────────────
@@ -1222,10 +1227,25 @@ export const tasksHandlers = [
   }),
 
   // ─── Tasks: (re-)animate asset ────────────────────────────────────────────
+  // Mirrors the real backend's async contract: POST kicks the render off and
+  // returns immediately, GET on the same path polls for the result.
 
-  http.post('/tasks/runs/:domain/:runId/assets/:sceneId/:assetId/animate', async () => {
-    await delay(600)
-    return HttpResponse.json({ url: 'https://commondatastorage.googleapis.com/gtv-videos-bucket/sample/ForBiggerJoyrides.mp4' })
+  http.post('/tasks/runs/:domain/:runId/assets/:sceneId/:assetId/animate', async ({ params }) => {
+    await delay(150)
+    const key = `${params.domain}/${params.runId}/${params.sceneId}/${params.assetId}`
+    animationStore[key] = Date.now()
+    return HttpResponse.json({ status: 'running' })
+  }),
+
+  http.get('/tasks/runs/:domain/:runId/assets/:sceneId/:assetId/animate', async ({ params }) => {
+    const key = `${params.domain}/${params.runId}/${params.sceneId}/${params.assetId}`
+    const startedAt = animationStore[key]
+    if (!startedAt) return HttpResponse.json({ status: 'idle' })
+    if (Date.now() - startedAt < 1500) return HttpResponse.json({ status: 'running' })
+    return HttpResponse.json({
+      status: 'done',
+      url: 'https://commondatastorage.googleapis.com/gtv-videos-bucket/sample/ForBiggerJoyrides.mp4',
+    })
   }),
 
   // ─── Tasks: delete run (cancel preview) ──────────────────────────────────

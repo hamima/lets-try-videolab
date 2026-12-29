@@ -190,17 +190,30 @@ just checking that the `assets/` directory exists.
 ### Per-asset animate — `POST /tasks/runs/{domain}/{run_id}/assets/{scene_id}/{asset_id}/animate`
 
 In addition to the batch Run/Rerun button on the step itself (same as every other step), every asset
-gets its own **Animate** (or **Re-animate**) button, backed by this synchronous endpoint (mirrors the
+gets its own **Animate** (or **Re-animate**) button, backed by this endpoint (mirrors the
 `regenerate_asset_image` endpoint used for step 7). This works for both asset types — `ai_video`
-re-runs the AI video model, `ai_image` re-renders the Ken-Burns clip:
+re-runs the AI video model, `ai_image` re-renders the Ken-Burns clip.
+
+The render itself runs in a **background thread**, not inline on the request — it used to be
+synchronous, but RunPod polling alone can take up to 10 minutes, and Cloudflare's edge kills any
+request the origin doesn't answer within its own timeout (`524`) long before that. So `POST` only
+starts the job and returns immediately; the frontend polls `GET` on the same path for the result:
 
 1. Resolve `{workspace}/assets/scene_{scene_id}/asset_{asset_id}/`
 2. Read `asset_meta.json`. For `ai_video` assets, require an `animated.txt` prompt file to exist
    (400 if missing); for `ai_image`, the static `image.png` file is the only requirement.
 3. If `animated.mp4` already exists, delete it — re-animation is always unconditional, there's no
    "skip if exists" behavior on this path
-4. Call `_animate_single_asset(asset_dir)` directly; a raised exception becomes a `422` response
-5. Return `{"url": "/tasks/files/{domain}/{run_id}/assets/scene_X/asset_Y/animated.mp4"}`
+4. `POST` records the job as `"running"` (in-memory, keyed by `domain/run_id/scene_id/asset_id`),
+   spawns a thread that calls `_animate_single_asset(asset_dir)`, and returns `{"status": "running"}`
+5. The thread records the terminal result — `{"status": "done", "url": "..."}` on success, or
+   `{"status": "failed", "error": "..."}` if `_animate_single_asset` raised
+6. `GET` on the same path returns whatever's currently recorded for that key (`idle` if nothing's
+   been started yet this process lifetime)
+
+`GET /tasks/files/...` responses now also carry `Cache-Control: private, no-store` — these are
+per-user workspace files served through Cloudflare's proxy, and without that header Cloudflare was
+caching `animated.mp4` by path/extension and could keep serving a stale copy after a re-animate.
 
 See `docs/tasks-api.md` for the full request/response/error reference.
 
