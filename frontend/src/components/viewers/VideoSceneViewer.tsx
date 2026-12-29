@@ -1,7 +1,9 @@
-import { useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { ChevronDown, ChevronRight, Loader2, Play, RefreshCw } from 'lucide-react'
 import { Button } from '@/components/ui/button'
-import { animateAsset } from '@/api/tasks'
+import { animateAsset, getAnimateStatus } from '@/api/tasks'
+
+const ANIMATE_POLL_INTERVAL_MS = 3000
 
 interface VideoItem {
   scene_id: string
@@ -58,14 +60,35 @@ function AssetVideoCard({
 }) {
   const [videoUrl, setVideoUrl] = useState(item.video_url)
   const [animating, setAnimating] = useState(false)
+  const [error, setError] = useState<string | null>(null)
+  const cancelledRef = useRef(false)
+  useEffect(() => () => { cancelledRef.current = true }, [])
 
   async function handleAnimate() {
     setAnimating(true)
+    setError(null)
     try {
-      const res = await animateAsset(domain, runId, item.scene_id, item.asset_id)
-      setVideoUrl(res.url + '?t=' + Date.now())
+      await animateAsset(domain, runId, item.scene_id, item.asset_id)
+      // Poll rather than await the render inline — it can run for minutes
+      // (RunPod polling alone up to 10), long enough that the browser/proxy
+      // would otherwise time the request out before the backend replies.
+      while (!cancelledRef.current) {
+        await new Promise((resolve) => setTimeout(resolve, ANIMATE_POLL_INTERVAL_MS))
+        const status = await getAnimateStatus(domain, runId, item.scene_id, item.asset_id)
+        if (status.status === 'done') {
+          setVideoUrl(status.url + '?t=' + Date.now())
+          break
+        }
+        if (status.status === 'failed') {
+          setError(status.error)
+          break
+        }
+      }
+    } catch (err) {
+      const detail = (err as { response?: { data?: { detail?: string } } })?.response?.data?.detail
+      setError(detail ?? 'Animation failed. Please try again.')
     } finally {
-      setAnimating(false)
+      if (!cancelledRef.current) setAnimating(false)
     }
   }
 
@@ -122,6 +145,7 @@ function AssetVideoCard({
             {item.duration && ` · ${item.duration}`}
           </span>
         )}
+        {error && <span className="text-xs text-destructive">{error}</span>}
       </div>
     </div>
   )

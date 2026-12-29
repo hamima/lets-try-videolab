@@ -188,6 +188,34 @@ def _is_active(domain: str, run_id: str) -> bool:
 
 
 # ─────────────────────────────────────────────────────────────
+# Active asset-animation tracking (in-memory)
+#
+# Per-asset Ken-Burns/AI-video renders can run for minutes (RunPod polling
+# alone can take up to 10) — long enough that Cloudflare's edge kills the
+# synchronous HTTP request with a 524 before the origin ever replies, even
+# though the render itself succeeds. So this mirrors the run-level
+# threading.Thread + poll pattern above instead of blocking the request.
+# ─────────────────────────────────────────────────────────────
+
+_active_animations: Dict[str, dict] = {}
+_active_animations_lock = threading.Lock()
+
+
+def _animation_key(domain: str, run_id: str, scene_id: str, asset_id: str) -> str:
+    return f"{domain}/{run_id}/{scene_id}/{asset_id}"
+
+
+def _set_animation_status(key: str, status: str, **extra) -> None:
+    with _active_animations_lock:
+        _active_animations[key] = {"status": status, **extra}
+
+
+def _get_animation_status(key: str) -> Optional[dict]:
+    with _active_animations_lock:
+        return _active_animations.get(key)
+
+
+# ─────────────────────────────────────────────────────────────
 # Workspace helpers
 # ─────────────────────────────────────────────────────────────
 
@@ -833,6 +861,22 @@ def _animate_single_asset(asset_dir: Path) -> Path:
                 f.write(chunk)
 
     return out_mp4
+
+
+def _animate_asset_job(
+    key: str, asset_dir: Path, domain: str, run_id: str, rel: str,
+    owner_id: str, current_user: CurrentUser,
+) -> None:
+    """Background target for the animate-one-asset endpoint — see
+    `_active_animations` above for why this isn't done inline on the
+    request."""
+    try:
+        _animate_single_asset(asset_dir)
+        url = _file_url(domain, run_id, rel, owner_id, current_user)
+        _set_animation_status(key, "done", url=url)
+    except Exception as exc:
+        print(f"[tasks] animate {key} failed: {exc}", flush=True)
+        _set_animation_status(key, "failed", error=str(exc))
 
 
 def _run_video_animation(step: dict, ws: Path, state: dict) -> None:
@@ -2243,10 +2287,15 @@ def animate_asset(
     current_user: CurrentUser = Depends(auth.get_current_user),
     owner: Optional[str] = Query(default=None),
 ):
-    """Delete the current animated.mp4 for an asset (if any) and animate it.
+    """Delete the current animated.mp4 for an asset (if any) and kick off its
+    render in the background, returning immediately.
 
     For ai_video assets this calls the AI video model using animated.txt.
     For ai_image assets this re-renders the Ken-Burns clip from image.png.
+    Both can take well over a minute (RunPod polling alone up to 10), long
+    enough that doing it inline on the request gets killed by Cloudflare's
+    edge timeout (524) before the origin replies — so poll GET on this same
+    path for the result instead of awaiting this call.
     """
     if domain not in SUPPORTED_DOMAINS:
         raise HTTPException(status_code=400, detail=f"Unknown domain '{domain}'")
@@ -2268,17 +2317,48 @@ def animate_asset(
         if not txt_file.exists():
             raise HTTPException(status_code=400, detail="No animation prompt (animated.txt) found for this asset")
 
+    key = _animation_key(domain, run_id, scene_id, asset_id)
+    existing = _get_animation_status(key)
+    if existing and existing.get("status") == "running":
+        raise HTTPException(status_code=409, detail="This asset is already being animated")
+
     out_mp4 = asset_dir / "animated.mp4"
     if out_mp4.exists():
         out_mp4.unlink()
-
-    try:
-        _animate_single_asset(asset_dir)
-    except Exception as e:
-        raise HTTPException(status_code=422, detail=f"Animation failed: {e}")
-
     rel = str(out_mp4.relative_to(ws))
-    return {"url": _file_url(domain, run_id, rel, owner_id, current_user)}
+
+    _set_animation_status(key, "running")
+    thread = threading.Thread(
+        target=_animate_asset_job,
+        args=(key, asset_dir, domain, run_id, rel, owner_id, current_user),
+        daemon=True,
+    )
+    thread.start()
+
+    return {"status": "running"}
+
+
+@router.get("/runs/{domain}/{run_id}/assets/{scene_id}/{asset_id}/animate")
+def get_animate_status(
+    domain: str, run_id: str, scene_id: str, asset_id: str,
+    current_user: CurrentUser = Depends(auth.get_current_user),
+    owner: Optional[str] = Query(default=None),
+):
+    """Poll the result of the background render started by POST .../animate.
+    Returns {"status": "idle"} if nothing has been kicked off yet (or the
+    server restarted since), {"status": "running"}, or the terminal
+    {"status": "done", "url": ...} / {"status": "failed", "error": ...}.
+    """
+    if domain not in SUPPORTED_DOMAINS:
+        raise HTTPException(status_code=400, detail=f"Unknown domain '{domain}'")
+    owner_id = auth.resolve_owner(current_user, owner)
+    try:
+        find_workspace(owner_id, domain, run_id)
+    except RuntimeError as e:
+        raise HTTPException(status_code=404, detail=str(e))
+
+    key = _animation_key(domain, run_id, scene_id, asset_id)
+    return _get_animation_status(key) or {"status": "idle"}
 
 
 @router.get("/files/{domain}/{run_id}/{file_path:path}")
@@ -2306,7 +2386,16 @@ def serve_file(
         raise HTTPException(status_code=403, detail="Access denied")
 
     mime, _ = mimetypes.guess_type(str(full))
-    return FileResponse(path=str(full), media_type=mime or "application/octet-stream")
+    return FileResponse(
+        path=str(full),
+        media_type=mime or "application/octet-stream",
+        # These are per-user, frequently-regenerated workspace files (e.g.
+        # re-animating an asset overwrites the same path) served through
+        # Cloudflare — without this, Cloudflare's edge caches them by
+        # extension/path and keeps serving a stale (or, since the cache key
+        # ignores auth cookies, cross-user) copy indefinitely.
+        headers={"Cache-Control": "private, no-store"},
+    )
 
 
 # ─────────────────────────────────────────────────────────────
